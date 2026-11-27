@@ -120,6 +120,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
         <option value="hemat">AI: Hemat — Haiku (±$0,1/jam)</option>
         <option value="standar">AI: Standar — Haiku + Sonnet (±$0,5/jam)</option>
         <option value="terbaik">AI: Terbaik — Sonnet + Opus (±$2/jam)</option>
+        <option value="claude_code">AI: Claude Code — langganan Pro (tanpa API)</option>
         <option value="offline">AI: Offline — model lokal Ollama (gratis)</option>
       </select>
     </div>
@@ -353,6 +354,11 @@ es.addEventListener("levels", e => {
   const badge = () => {
     const [live, fin] = c.llm_presets[$("#llmPreset").value] || [];
     const short = m => (m || "").replace(/^claude-/, "").replace(/-(\d+)-(\d+)$/, " $1.$2");
+    if ($("#llmPreset").value === "claude_code") {
+      $("#llmBadge").innerHTML = `AI: Claude Code (langganan) · ${esc(c.config.claude_code_model || "sonnet")}`
+        + (c.config.claude_code_model_live ? "" : " · konteks live mati");
+      return;
+    }
     if ($("#llmPreset").value === "offline") {
       $("#llmBadge").innerHTML = c.config.ollama_model
         ? `AI offline: ${esc(c.config.ollama_model)}${c.config.ollama_model_live ? " · live " + esc(c.config.ollama_model_live) : " · konteks live mati"}`

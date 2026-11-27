@@ -310,9 +310,91 @@ class OllamaEngine(ClaudeEngine):
         return out
 
 
+class ClaudeCodeEngine(ClaudeEngine):
+    """Mode langganan: prompt & skema sama, dijalankan lewat Claude Code CLI (`claude -p`).
+
+    Memakai login Claude Code (langganan Pro/Max), bukan API key: ANTHROPIC_API_KEY /
+    ANTHROPIC_AUTH_TOKEN sengaja dibuang dari environment proses anak agar CLI tidak
+    memakainya. Tool dimatikan dan setting proyek tidak dimuat; CLI hanya menjawab teks.
+    """
+
+    def __init__(self, cfg: dict):
+        import shutil
+
+        self.cfg = cfg
+        self.exe = shutil.which(cfg.get("claude_code_path") or "claude")
+        self.model_final = cfg.get("claude_code_model") or "sonnet"
+        self.model_live = cfg.get("claude_code_model_live") or ""
+        self.model = f"claude code: {self.model_live or '-'} / {self.model_final}"
+        if not self.exe:
+            raise LLMUnavailable("Claude Code CLI (`claude`) tidak ditemukan di PATH")
+
+    def _run(self, args: list[str], system: str, user: str, model: str, timeout: float = 900):
+        import os
+        import subprocess
+        import tempfile
+
+        env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
+        cmd = [self.exe, "-p", "--tools", "", "--no-session-persistence", "--setting-sources", "",
+               "--model", model or self.model_final, "--system-prompt", system, *args]
+        return subprocess.Popen(
+            cmd, cwd=tempfile.gettempdir(), env=env, text=True, encoding="utf-8",
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+
+    @staticmethod
+    def _check(res: dict) -> None:
+        if res.get("is_error") or res.get("subtype") != "success":
+            raise RuntimeError(f"Claude Code gagal: {str(res.get('result') or res.get('subtype'))[:300]}")
+
+    def _json_call(self, model: str, system: str, user: str, schema: dict, effort: str,
+                   max_tokens: int) -> dict:
+        p = self._run(["--output-format", "json", "--json-schema", json.dumps(schema)], system, user, model)
+        out, err = p.communicate(user, timeout=900)
+        try:
+            res = json.loads(out)
+        except json.JSONDecodeError:
+            raise RuntimeError(f"Claude Code gagal: {(err or out)[:300]}")
+        self._check(res)
+        data = res.get("structured_output")
+        return data if isinstance(data, dict) else json.loads(res["result"])
+
+    def _stream_text(self, model: str, system: str, user: str, on_delta: Callable[[str], None]) -> str:
+        p = self._run(["--output-format", "stream-json", "--verbose", "--include-partial-messages"],
+                      system, user, model)
+        p.stdin.write(user)
+        p.stdin.close()
+        parts: list[str] = []
+        final: dict = {}
+        for line in p.stdout:
+            try:
+                ev = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if ev.get("type") == "stream_event":
+                d = ev.get("event", {}).get("delta", {})
+                if d.get("type") == "text_delta" and d.get("text"):
+                    parts.append(d["text"])
+                    on_delta(d["text"])
+            elif ev.get("type") == "result":
+                final = ev
+        p.wait(timeout=60)
+        if not final:
+            raise RuntimeError(f"Claude Code gagal: {p.stderr.read()[:300]}")
+        self._check(final)
+        text = "".join(parts)
+        if not text:  # tanpa partial message: kirim hasil akhir sekaligus
+            text = final.get("result", "")
+            on_delta(text)
+        return text
+
+
 def make_engine(cfg: dict) -> ClaudeEngine:
     if cfg.get("llm_preset") == "offline":
         return OllamaEngine(cfg)
+    if cfg.get("llm_preset") == "claude_code":
+        return ClaudeCodeEngine(cfg)
     return ClaudeEngine(cfg)
 
 

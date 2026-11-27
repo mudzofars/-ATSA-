@@ -19,6 +19,7 @@ Penjelasan visual alurnya ada di [docs/alur-sistem.html](docs/alur-sistem.html),
 * .NET SDK 8/9, hanya untuk mem-build helper `ProcLoopback.exe` satu kali
 * Opsional: GPU NVIDIA, supaya model `large-v3-turbo` berjalan real-time
 * Opsional: `ANTHROPIC\_API\_KEY` untuk konteks, koreksi, dan ringkasan. Tanpa key, rekaman dan transkripsi tetap jalan.
+* Opsional (mode langganan): [Claude Code](https://claude.com/claude-code) yang sudah login dengan akun Claude Pro/Max. Pemakaian dihitung dari kuota langganan, bukan API. Di folder proyek tersedia juga perintah `/notulen` untuk membuat notulen dari rekaman secara manual di Claude Code.
 * Opsional (mode offline, gratis): [Ollama](https://ollama.com) + `ollama pull qwen3:8b`. Kualitas koreksi dan ringkasan di bawah Claude.
 
 ## Instalasi \& menjalankan
@@ -46,10 +47,11 @@ Saat pertama kali dijalankan, model Whisper diunduh otomatis (\~1,6 GB untuk lar
 |`whisper\_model`|`auto`|`auto` = large-v3-turbo (GPU) / small (CPU); bisa `medium`, `large-v3`, …|
 |`whisper\_device`|`auto`|`cuda` / `cpu`|
 |`language`|`auto`|`id`, `en`, … (mengunci bahasa membuat transkripsi lebih stabil)|
-|`llm\_preset`|`standar`|`hemat` (Haiku), `standar` (Haiku live + Sonnet akhir), `terbaik` (Sonnet + Opus), `offline` (Ollama). Bisa dipilih juga di UI.|
+|`llm\_preset`|`standar`|`hemat` (Haiku), `standar` (Haiku live + Sonnet akhir), `terbaik` (Sonnet + Opus), `claude_code` (langganan Pro, tanpa API), `offline` (Ollama). Bisa dipilih juga di UI.|
 |`llm\_model\_live` / `llm\_model\_final`|kosong|menimpa model Claude per tahap secara manual|
 |`llm\_server\_fallback`|`true`|fallback server-side bila request ditolak classifier keamanan|
 |`context\_interval\_sec`|`90`|jeda antar pembaruan konteks live|
+|`claude\_code\_model`|`sonnet`|model untuk mode `claude\_code` (langganan Claude Pro/Max lewat Claude Code CLI, tanpa API key)|
 |`ollama\_model`|`qwen3:8b`|model lokal untuk mode `offline`|
 |`ollama\_model\_live`|kosong|model lokal untuk konteks live; kosong = konteks live mati (hemat VRAM)|
 |`summary\_language`|`Indonesia`|bahasa ringkasan|

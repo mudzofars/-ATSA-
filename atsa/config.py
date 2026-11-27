@@ -35,6 +35,10 @@ DEFAULTS = {
     "ollama_url": "http://127.0.0.1:11434",
     "ollama_model": "qwen3:8b",    # koreksi + ringkasan + konteks final (unduh: ollama pull qwen3:8b)
     "ollama_model_live": "",       # kosong = konteks live dimatikan (hemat VRAM saat merekam)
+    # Mode langganan (llm_preset = "claude_code"): lewat Claude Code CLI, tanpa API key
+    "claude_code_path": "claude",
+    "claude_code_model": "sonnet",  # alias Claude Code: sonnet | opus | haiku
+    "claude_code_model_live": "",   # kosong = konteks live mati (hemat kuota langganan)
 }
 
 # (model konteks live, model koreksi + ringkasan). Harga per juta token input/output:
