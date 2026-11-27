@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ATSA</title>
+<style>
+:root{
+  --bg:#0f1115;--panel:#171a21;--panel2:#1d212a;--line:#2a2f3a;--text:#e6e8ee;--muted:#8b93a5;
+  --accent:#4f8cff;--rec:#ff4d5e;--ok:#3ccf8e;--warn:#ffb547;--chip:#232838;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 "Segoe UI",system-ui,sans-serif;height:100vh;display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+header h1{font-size:16px;margin:0;font-weight:600;letter-spacing:.3px}
+header h1 .sub{font-size:11px;font-weight:400;color:var(--muted);letter-spacing:0;margin-left:6px}
+header .dot{width:10px;height:10px;border-radius:50%;background:var(--muted)}
+header .dot.rec{background:var(--rec);box-shadow:0 0 10px var(--rec);animation:blink 1s infinite}
+header .dot.proc{background:var(--warn)}
+header .spacer{flex:1}
+header a{color:var(--muted);text-decoration:none;font-size:13px}
+header a:hover{color:var(--text)}
+@keyframes blink{50%{opacity:.35}}
+main{flex:1;display:grid;grid-template-columns:330px 1fr 320px;min-height:0}
+section{border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+section:last-child{border-right:0}
+.ph{padding:10px 14px;border-bottom:1px solid var(--line);font-size:12px;text-transform:uppercase;letter-spacing:.8px;color:var(--muted);display:flex;align-items:center;gap:8px}
+.ph .spacer{flex:1}
+.scroll{overflow:auto;flex:1;min-height:0}
+.grp{padding:8px 14px 2px;font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px}
+.src{display:grid;grid-template-columns:20px 1fr;gap:6px 8px;padding:8px 14px;border-bottom:1px solid #1f232c;align-items:center}
+.src:hover{background:var(--panel2)}
+.src label{cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.src .tag{font-size:10px;padding:1px 6px;border-radius:8px;background:var(--chip);color:var(--muted);margin-left:6px}
+.src .tag.on{background:#123d2c;color:var(--ok)}
+.src .ctl{grid-column:2;display:none;align-items:center;gap:8px}
+.src.sel .ctl{display:flex}
+.meter{flex:1;height:6px;background:#0b0d11;border-radius:3px;overflow:hidden}
+.meter i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--ok),var(--warn) 75%,var(--rec));transition:width .08s}
+input[type=range]{width:90px;accent-color:var(--accent)}
+input[type=text],select,textarea{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:6px;padding:7px 9px;font:inherit;width:100%}
+textarea{resize:vertical;min-height:54px}
+.form{padding:12px 14px;display:grid;gap:8px;border-top:1px solid var(--line)}
+.form .row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.form small{color:var(--muted)}
+button{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:7px 12px;font:inherit;cursor:pointer}
+button:hover{border-color:var(--accent)}
+button:disabled{opacity:.45;cursor:not-allowed}
+.big{display:flex;gap:8px;padding:12px 14px;border-top:1px solid var(--line);align-items:center}
+.btn-rec{background:var(--rec);border-color:var(--rec);color:#fff;font-weight:600;flex:1;padding:10px}
+.btn-rec.stop{background:#2a2f3a;border-color:var(--rec);color:var(--rec)}
+.timer{font:600 20px/1 Consolas,monospace;min-width:84px;text-align:right}
+#master{height:8px;margin:0 14px 10px;flex:none}
+@media (max-width:1100px){main{grid-template-columns:290px 1fr 250px}}
+@media (max-width:860px){body{height:auto}main{grid-template-columns:1fr}section{border-right:0;border-bottom:1px solid var(--line)}.scroll{max-height:60vh}}
+.transcript{padding:12px 18px}
+.seg{display:grid;grid-template-columns:58px 1fr;gap:10px;padding:5px 0;animation:fadein .35s}
+.seg .ts{color:var(--muted);font:12px Consolas,monospace;padding-top:2px}
+.seg.low .tx{color:#c9cfdb}
+.seg .tx mark{background:none;color:var(--warn);border-bottom:1px dotted var(--warn)}
+.seg .fix{color:var(--ok)}
+.seg .old{color:var(--muted);text-decoration:line-through;margin-right:4px}
+@keyframes fadein{from{opacity:0;transform:translateY(4px)}}
+.empty{color:var(--muted);text-align:center;padding:60px 20px}
+.status{padding:7px 14px;border-top:1px solid var(--line);color:var(--muted);font-size:12px;background:var(--panel);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card{margin:10px 14px;padding:10px 12px;background:var(--panel2);border:1px solid var(--line);border-radius:8px}
+.card h3{margin:0 0 6px;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px;font-weight:600}
+.card .v{font-size:14px}
+.chips{display:flex;flex-wrap:wrap;gap:5px}
+.chips span{background:var(--chip);border-radius:10px;padding:2px 8px;font-size:12px}
+.mh{font-size:12px;color:var(--muted)}
+.mh b{color:var(--warn);font-weight:500}
+.mh i{color:var(--ok);font-style:normal}
+.stages{display:flex;gap:4px;padding:10px 14px}
+.stages div{flex:1;height:4px;border-radius:2px;background:var(--line)}
+.stages div.on{background:var(--accent)}
+.stages div.done{background:var(--ok)}
+.summary{padding:6px 18px 30px;border-top:1px solid var(--line)}
+.summary h1{font-size:20px}.summary h2{font-size:16px;margin-top:18px;color:#cfd6e6}
+.summary table{border-collapse:collapse;width:100%}.summary td,.summary th{border:1px solid var(--line);padding:5px 8px;text-align:left}
+.summary code{background:var(--chip);padding:1px 5px;border-radius:4px}
+.files a{display:inline-block;margin:3px 6px 3px 0;color:var(--accent);text-decoration:none;font-size:13px}
+.hist{padding:8px 14px;border-bottom:1px solid #1f232c;cursor:pointer}
+.hist:hover{background:var(--panel2)}
+.hist .t{font-weight:500}.hist .m{color:var(--muted);font-size:12px}
+.tabs{display:flex;gap:2px}
+.tabs button{padding:3px 9px;font-size:11px;text-transform:uppercase;letter-spacing:.5px;border-radius:5px}
+.tabs button.on{border-color:var(--accent);color:var(--accent)}
+.err{color:var(--rec);font-size:11px}
+</style>
+</head>
+<body>
+<header>
+  <div class="dot" id="dot"></div>
+  <h1>ATSA <span class="sub">Audio · Text · Summary · Analysis — by mudzofars</span></h1>
+  <span id="llmBadge" class="mh"></span>
+  <div class="spacer"></div>
+  <a href="/docs/alur-sistem.html" target="_blank">Alur sistem ↗</a>
+</header>
+
+<main>
+  <!-- KIRI: sumber audio -->
+  <section>
+    <div class="ph">Sumber audio <div class="spacer"></div><button id="refresh" title="Muat ulang daftar">↻</button></div>
+    <div class="scroll" id="sources"><div class="empty">Memuat...</div></div>
+    <div class="form">
+      <input type="text" id="name" placeholder="Nama sesi (mis. Rapat Mingguan)">
+      <textarea id="hint" placeholder="Petunjuk konteks (opsional): topik, nama peserta, istilah khusus. Membantu AI tidak salah dengar."></textarea>
+      <div class="row">
+        <select id="language" title="Bahasa">
+          <option value="auto">Bahasa: otomatis</option><option value="id">Indonesia</option><option value="en">English</option>
+          <option value="ms">Melayu</option><option value="jv">Jawa</option><option value="ja">日本語</option><option value="zh">中文</option>
+        </select>
+        <select id="model" title="Model Whisper">
+          <option value="auto">Whisper: otomatis</option><option value="large-v3-turbo">large-v3-turbo</option>
+          <option value="large-v3">large-v3</option><option value="medium">medium</option><option value="small">small</option><option value="base">base</option>
+        </select>
+      </div>
+      <select id="llmPreset" title="Kualitas & biaya AI Claude">
+        <option value="hemat">AI: Hemat — Haiku (±$0,1/jam)</option>
+        <option value="standar">AI: Standar — Haiku + Sonnet (±$0,5/jam)</option>
+        <option value="terbaik">AI: Terbaik — Sonnet + Opus (±$2/jam)</option>
+        <option value="offline">AI: Offline — model lokal Ollama (gratis)</option>
+      </select>
+    </div>
+    <div class="meter" id="master"><i></i></div>
+    <div class="big">
+      <button class="btn-rec" id="rec">● Rekam</button>
+      <button id="pause" disabled>❚❚</button>
+      <div class="timer" id="timer">00:00</div>
+    </div>
+  </section>
+
+  <!-- TENGAH: transkrip live + ringkasan -->
+  <section>
+    <div class="ph">
+      <span id="midTitle">Transkrip live</span><div class="spacer"></div>
+      <div class="tabs"><button id="tabT" class="on">Transkrip</button><button id="tabS">Ringkasan</button></div>
+    </div>
+    <div class="stages" id="stages" title="Rekam → Transkrip → Konteks & Koreksi → Ringkasan"><div></div><div></div><div></div><div></div></div>
+    <div class="scroll" id="mid">
+      <div class="transcript" id="transcript"><div class="empty">Pilih sumber audio di kiri, lalu tekan <b>Rekam</b>.<br>Transkrip akan muncul di sini secara live.</div></div>
+      <div class="summary" id="summary" hidden></div>
+    </div>
+    <div class="status" id="status">Siap.</div>
+  </section>
+
+  <!-- KANAN: konteks + riwayat -->
+  <section>
+    <div class="ph">Konteks terdeteksi</div>
+    <div class="scroll">
+      <div class="card"><h3>Topik</h3><div class="v" id="cTopic">—</div><div class="mh" id="cDomain"></div></div>
+      <div class="card"><h3>Ringkasan berjalan</h3><div class="v" id="cSofar" style="font-size:13px">—</div></div>
+      <div class="card"><h3>Glosarium (dipakai Whisper)</h3><div class="chips" id="cGloss"><span>—</span></div></div>
+      <div class="card"><h3>Kemungkinan salah dengar</h3><div id="cMis" class="mh">—</div></div>
+      <div class="card" id="filesCard" hidden><h3>File hasil</h3><div class="files" id="files"></div></div>
+      <div class="ph" style="border-top:1px solid var(--line)">Riwayat rekaman</div>
+      <div id="history"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fmt = t => { t = Math.max(0, t|0); const h=(t/3600)|0, m=((t%3600)/60)|0, s=t%60;
+  return (h? String(h).padStart(2,"0")+":" : "") + String(m).padStart(2,"0")+":"+String(s).padStart(2,"0"); };
+const api = (u, body) => fetch(u, body===undefined ? {} : {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)}).then(r=>r.json());
+
+let state = "idle", selected = new Map(), allSources = {}, segEls = new Map(), summaryText = "", currentDir = null;
+
+// ------------------------------------------------------------ sumber
+async function loadSources(){
+  allSources = await api("/api/sources");
+  const box = $("#sources"); box.innerHTML = "";
+  const group = (title, items) => {
+    if (!items.length) return;
+    box.insertAdjacentHTML("beforeend", `<div class="grp">${title}</div>`);
+    for (const s of items){
+      const tag = s.kind==="app" ? (s.playing ? '<span class="tag on">memutar</span>' : (s.has_audio_session ? '<span class="tag">audio</span>' : ""))
+                : s.kind==="mic" && s.default ? '<span class="tag">default</span>' : "";
+      const el = document.createElement("div");
+      el.className = "src" + (selected.has(s.id) ? " sel" : "");
+      el.dataset.id = s.id;
+      el.innerHTML = `<input type="checkbox" id="cb_${esc(s.id)}" ${selected.has(s.id)?"checked":""}>
+        <label for="cb_${esc(s.id)}" title="${esc(s.label)}">${esc(s.label)}${tag}</label>
+        <div class="ctl"><div class="meter"><i></i></div><input type="range" min="0" max="2" step="0.05" value="${selected.get(s.id)?.gain ?? 1}" title="Volume"><button title="Mute">🔈</button></div>
+        <div class="err" style="grid-column:2"></div>`;
+      const cb = el.querySelector("input[type=checkbox]");
+      cb.onchange = () => {
+        if (state !== "idle" && state !== "done" && state !== "error"){ cb.checked = !cb.checked; return; }
+        if (cb.checked){
+          if (s.kind==="system") for (const id of [...selected.keys()]) if (selected.get(id).kind==="app") { selected.delete(id); }
+          if (s.kind==="app" && selected.has("system")) selected.delete("system");
+          selected.set(s.id, {...s, gain:1});
+        } else selected.delete(s.id);
+        renderSel();
+      };
+      el.querySelector("input[type=range]").oninput = e => { const v=+e.target.value; if(selected.has(s.id)) selected.get(s.id).gain=v; api("/api/gain",{id:s.id,gain:v}); };
+      const mute = el.querySelector("button");
+      mute.onclick = () => { const m = mute.textContent==="🔈"; mute.textContent = m?"🔇":"🔈"; api("/api/gain",{id:s.id,muted:m}); };
+      box.appendChild(el);
+    }
+  };
+  group("Sistem", allSources.system); group("Aplikasi", allSources.apps); group("Mikrofon", allSources.mics);
+}
+function renderSel(){
+  document.querySelectorAll(".src").forEach(el => {
+    const on = selected.has(el.dataset.id);
+    el.classList.toggle("sel", on); el.querySelector("input[type=checkbox]").checked = on;
+  });
+}
+$("#refresh").onclick = loadSources;
+
+// ------------------------------------------------------------ kontrol rekam
+$("#rec").onclick = async () => {
+  if (state === "recording" || state === "paused"){ await api("/api/stop", {}); return; }
+  if (!selected.size){ setStatus("Pilih minimal satu sumber audio."); return; }
+  resetView();
+  const r = await api("/api/start", {
+    sources:[...selected.values()].map(s => ({id:s.id, kind:s.kind, pid:s.pid, device:s.device, label:s.label, gain:s.gain})),
+    name:$("#name").value, hint:$("#hint").value, language:$("#language").value, whisper_model:$("#model").value, llm_preset:$("#llmPreset").value,
+  });
+  if (r.error) setStatus("⚠ " + r.error); else currentDir = r.dir;
+};
+$("#pause").onclick = () => api("/api/pause", {paused: state !== "paused"});
+
+function setState(s){
+  state = s;
+  const rec = $("#rec"), dot = $("#dot");
+  rec.disabled = s === "processing";
+  rec.textContent = (s==="recording"||s==="paused") ? "■ Stop" : s==="processing" ? "Memproses..." : "● Rekam";
+  rec.classList.toggle("stop", s==="recording"||s==="paused");
+  $("#pause").disabled = !(s==="recording"||s==="paused");
+  $("#pause").textContent = s==="paused" ? "▶" : "❚❚";
+  dot.className = "dot" + (s==="recording" ? " rec" : s==="processing"||s==="paused" ? " proc" : "");
+  if (s==="recording") stage(0);
+  if (s==="done"||s==="error") loadHistory();
+}
+function setStatus(m){ $("#status").textContent = m; }
+function stage(i){ document.querySelectorAll("#stages div").forEach((d,k)=>{ d.className = k<i ? "done" : k===i ? "on" : ""; }); }
+function resetView(){
+  segEls.clear(); summaryText = "";
+  $("#transcript").innerHTML = ""; $("#summary").innerHTML = ""; $("#filesCard").hidden = true;
+  ["#cTopic","#cSofar"].forEach(s=>$(s).textContent="—"); $("#cDomain").textContent=""; $("#cGloss").innerHTML="<span>—</span>"; $("#cMis").textContent="—";
+  showTab("T");
+}
+
+// ------------------------------------------------------------ render transkrip
+function segHTML(s){
+  let text = esc(s.text);
+  for (const w of (s.words_low||[])) if (w.length>2) text = text.replace(esc(w), `<mark title="confidence rendah">${esc(w)}</mark>`);
+  if (s.corrected && s.corrected !== s.text) text = `<span class="old">${esc(s.text)}</span><span class="fix">${esc(s.corrected)}</span>`;
+  return `<div class="ts">${fmt(s.start)}</div><div class="tx">${text}</div>`;
+}
+function addSegment(s){
+  const box = $("#transcript"), mid = $("#mid");
+  const atBottom = mid.scrollHeight - mid.scrollTop - mid.clientHeight < 80;
+  let el = segEls.get(s.id);
+  if (!el){ el = document.createElement("div"); segEls.set(s.id, el); box.appendChild(el); }
+  el.className = "seg" + (s.confidence < 0.55 ? " low" : "");
+  el.innerHTML = segHTML(s);
+  if (atBottom) mid.scrollTop = mid.scrollHeight;
+}
+
+function renderContext(c){
+  $("#cTopic").textContent = c.topic || "—";
+  $("#cDomain").textContent = [c.setting, c.domain, c.language && ("bahasa: "+c.language)].filter(Boolean).join(" · ");
+  $("#cSofar").textContent = c.summary_so_far || "—";
+  $("#cGloss").innerHTML = (c.glossary||[]).map(g=>`<span>${esc(g)}</span>`).join("") || "<span>—</span>";
+  $("#cMis").innerHTML = (c.suspected_mishearings||[]).map(m=>`<div><b>${esc(m.heard)}</b> → <i>${esc(m.meant)}</i></div>`).join("") || "—";
+}
+
+// ------------------------------------------------------------ markdown mini
+function md(src){
+  const lines = src.split(/\r?\n/); let html = "", inList = false, inTable = false;
+  const inline = t => esc(t).replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replace(/\*(.+?)\*/g,"<i>$1</i>").replace(/`(.+?)`/g,"<code>$1</code>");
+  const close = () => { if (inList){ html += "</ul>"; inList=false; } if (inTable){ html += "</table>"; inTable=false; } };
+  for (const l of lines){
+    let m;
+    if (/^\s*\|.*\|\s*$/.test(l)){
+      if (/^\s*\|[\s:|-]+\|\s*$/.test(l)) continue;
+      if (!inTable){ close(); html += "<table>"; inTable = true; }
+      html += "<tr>" + l.trim().slice(1,-1).split("|").map(c=>`<td>${inline(c.trim())}</td>`).join("") + "</tr>"; continue;
+    }
+    if ((m = l.match(/^(#{1,4})\s+(.*)/))){ close(); html += `<h${m[1].length}>${inline(m[2])}</h${m[1].length}>`; continue; }
+    if ((m = l.match(/^\s*[-*]\s+(.*)/)) || (m = l.match(/^\s*\d+\.\s+(.*)/))){ if (inTable) close(); if (!inList){ html += "<ul>"; inList = true; } html += `<li>${inline(m[1])}</li>`; continue; }
+    close();
+    if (l.trim()) html += `<p>${inline(l)}</p>`;
+  }
+  close(); return html;
+}
+
+function showTab(t){
+  $("#tabT").classList.toggle("on", t==="T"); $("#tabS").classList.toggle("on", t==="S");
+  $("#transcript").hidden = t!=="T"; $("#summary").hidden = t!=="S";
+  $("#midTitle").textContent = t==="T" ? "Transkrip live" : "Ringkasan";
+}
+$("#tabT").onclick = () => showTab("T"); $("#tabS").onclick = () => showTab("S");
+
+function renderFiles(dir, files){
+  $("#filesCard").hidden = false;
+  $("#files").innerHTML = files.map(f=>`<a href="/api/recordings/${encodeURIComponent(dir)}/${encodeURIComponent(f)}" target="_blank">${esc(f)}</a>`).join("")
+    + `<div><button style="margin-top:6px" onclick="api('/api/open-folder/${encodeURIComponent(dir)}',{})">Buka folder</button></div>`;
+}
+
+// ------------------------------------------------------------ riwayat
+async function loadHistory(){
+  const items = await api("/api/recordings");
+  $("#history").innerHTML = items.map(i => `<div class="hist" data-dir="${esc(i.dir)}"><div class="t">${esc(i.name||i.dir)}</div>
+    <div class="m">${esc((i.started_at||"").replace("T"," ").slice(0,16))} · ${fmt(i.duration_sec||0)} · ${esc(i.topic||"")}</div></div>`).join("")
+    || '<div class="empty" style="padding:20px">Belum ada rekaman.</div>';
+  document.querySelectorAll(".hist").forEach(el => el.onclick = () => openRecording(items.find(i=>i.dir===el.dataset.dir)));
+}
+async function openRecording(i){
+  if (state==="recording"||state==="paused"||state==="processing") return;
+  resetView(); currentDir = i.dir;
+  const get = f => fetch(`/api/recordings/${encodeURIComponent(i.dir)}/${f}`).then(r => r.ok ? r.text() : "");
+  const tj = await get("transcript.json"); if (tj) JSON.parse(tj).forEach(addSegment);
+  const cj = await get("context.json"); if (cj) renderContext(JSON.parse(cj));
+  const sm = await get("summary.md"); if (sm){ $("#summary").innerHTML = md(sm); }
+  renderFiles(i.dir, i.files||[]);
+  setStatus(`Membuka rekaman: ${i.name||i.dir}`);
+}
+
+// ------------------------------------------------------------ event stream
+const es = new EventSource("/api/events");
+es.addEventListener("state", e => setState(JSON.parse(e.data).state));
+es.addEventListener("status", e => setStatus(JSON.parse(e.data).message));
+es.addEventListener("error", e => { if (e.data) setStatus("⚠ " + JSON.parse(e.data).message); });
+es.addEventListener("segment", e => addSegment(JSON.parse(e.data)));
+es.addEventListener("context", e => renderContext(JSON.parse(e.data)));
+es.addEventListener("corrections", e => { const d = JSON.parse(e.data); d.segments.forEach(addSegment); setStatus(`${d.items.length} koreksi konteks diterapkan.`); });
+es.addEventListener("stage", e => { const s = JSON.parse(e.data).stage; stage({transcribe:1, context:2, summary:3, done:4}[s]); if (s==="summary") showTab("S"); });
+es.addEventListener("summary_delta", e => { summaryText += JSON.parse(e.data).text; $("#summary").innerHTML = md(summaryText); });
+es.addEventListener("done", async e => {
+  const d = JSON.parse(e.data); setStatus(`Selesai · ${d.meta.segments} segmen · ${d.meta.corrections} koreksi · tersimpan di recordings/${d.dir}`);
+  const items = await api("/api/recordings"); const it = items.find(i=>i.dir===d.dir); if (it) renderFiles(d.dir, it.files);
+});
+es.addEventListener("levels", e => {
+  const d = JSON.parse(e.data);
+  $("#timer").textContent = fmt(d.duration);
+  $("#master i").style.width = Math.min(100, d.master*100) + "%";
+  for (const [id, v] of Object.entries(d.sources)){
+    const el = document.querySelector(`.src[data-id="${CSS.escape(id)}"]`); if (!el) continue;
+    el.querySelector(".meter i").style.width = Math.min(100, v.peak*100) + "%";
+    el.querySelector(".err").textContent = v.error || "";
+  }
+});
+
+(async () => {
+  const c = await api("/api/config");
+  const badge = () => {
+    const [live, fin] = c.llm_presets[$("#llmPreset").value] || [];
+    const short = m => (m || "").replace(/^claude-/, "").replace(/-(\d+)-(\d+)$/, " $1.$2");
+    if ($("#llmPreset").value === "offline") {
+      $("#llmBadge").innerHTML = c.config.ollama_model
+        ? `AI offline: ${esc(c.config.ollama_model)}${c.config.ollama_model_live ? " · live " + esc(c.config.ollama_model_live) : " · konteks live mati"}`
+        : '<span style="color:var(--warn)">Offline: isi ollama_model di config.json</span>';
+      return;
+    }
+    $("#llmBadge").innerHTML = c.llm_key
+      ? `AI: live ${esc(short(c.config.llm_model_live || live))} · akhir ${esc(short(c.config.llm_model_final || fin))}`
+      : '<span style="color:var(--warn)">LLM nonaktif — set ANTHROPIC_API_KEY di file .env</span>';
+  };
+  $("#language").value = c.config.language; $("#model").value = c.config.whisper_model;
+  $("#llmPreset").value = c.config.llm_preset || "standar"; badge();
+  $("#llmPreset").onchange = () => { badge(); api("/api/config", {llm_preset: $("#llmPreset").value}); };
+  setState(c.state); loadSources(); loadHistory();
+})();
+</script>
+</body>
+</html>

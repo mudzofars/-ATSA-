@@ -1,0 +1,194 @@
+"""ATSA — server UI lokal.
+
+Jalankan:  run.bat   (atau  .venv\\Scripts\\python app.py)
+Lalu buka  http://127.0.0.1:8765
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import queue
+import threading
+import webbrowser
+
+from flask import Flask, Response, abort, jsonify, request, send_from_directory
+
+from atsa.config import RECORDINGS_DIR, WEB_DIR, load_config, load_env_file, save_config
+from atsa.session import RecordingSession
+from atsa.sources import list_sources
+
+load_env_file()
+CFG = load_config()
+app = Flask(__name__, static_folder=None)
+
+_clients: list[queue.Queue] = []
+_clients_lock = threading.Lock()
+_session: RecordingSession | None = None
+
+
+def emit(event: str, data: dict) -> None:
+    msg = f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+    with _clients_lock:
+        for q in list(_clients):
+            try:
+                q.put_nowait(msg)
+            except queue.Full:
+                pass
+    if event in ("status", "error"):
+        print(f"[{event}] {data.get('message')}")
+
+
+# ------------------------------------------------------------------ halaman
+@app.get("/")
+def index():
+    return send_from_directory(WEB_DIR, "index.html")
+
+
+@app.get("/docs/<path:name>")
+def docs(name):
+    return send_from_directory(WEB_DIR.parent / "docs", name)
+
+
+# ------------------------------------------------------------------ API
+@app.get("/api/sources")
+def api_sources():
+    return jsonify(list_sources())
+
+
+@app.get("/api/config")
+def api_config():
+    from atsa.llm import has_credentials
+    has_key = has_credentials()
+    from atsa.config import LLM_PRESETS
+    return jsonify({"config": CFG, "llm_key": has_key, "llm_presets": LLM_PRESETS,
+                    "state": _session.state if _session else "idle"})
+
+
+@app.post("/api/config")
+def api_config_set():
+    body = request.get_json(force=True)
+    for k, v in body.items():
+        if k in CFG:
+            CFG[k] = v
+    save_config(CFG)
+    return jsonify({"ok": True, "config": CFG})
+
+
+@app.post("/api/start")
+def api_start():
+    global _session
+    if _session and _session.state in ("recording", "paused", "processing"):
+        return jsonify({"error": "Masih ada sesi yang berjalan"}), 409
+    body = request.get_json(force=True)
+    sources = body.get("sources") or []
+    if not sources:
+        return jsonify({"error": "Pilih minimal satu sumber audio"}), 400
+    cfg = dict(CFG)
+    for k in ("language", "whisper_model", "llm_preset"):
+        if body.get(k):
+            cfg[k] = body[k]
+    try:
+        _session = RecordingSession(cfg, sources, body.get("name", ""), body.get("hint", ""), emit)
+        _session.start()
+    except Exception as e:
+        _session = None
+        return jsonify({"error": str(e)}), 500
+    return jsonify({"ok": True, "dir": _session.dir.name})
+
+
+@app.post("/api/pause")
+def api_pause():
+    if not _session:
+        abort(404)
+    _session.pause(bool(request.get_json(force=True).get("paused")))
+    return jsonify({"ok": True})
+
+
+@app.post("/api/stop")
+def api_stop():
+    if not _session:
+        abort(404)
+    _session.stop()
+    return jsonify({"ok": True})
+
+
+@app.post("/api/gain")
+def api_gain():
+    if _session:
+        b = request.get_json(force=True)
+        _session.set_gain(b["id"], b.get("gain"), b.get("muted"))
+    return jsonify({"ok": True})
+
+
+@app.get("/api/events")
+def api_events():
+    q: queue.Queue = queue.Queue(maxsize=2000)
+    with _clients_lock:
+        _clients.append(q)
+
+    def stream():
+        try:
+            yield "event: hello\ndata: {}\n\n"
+            while True:
+                try:
+                    yield q.get(timeout=15)
+                except queue.Empty:
+                    yield ": ping\n\n"
+        finally:
+            with _clients_lock:
+                if q in _clients:
+                    _clients.remove(q)
+
+    return Response(stream(), mimetype="text/event-stream",
+                    headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@app.get("/api/recordings")
+def api_recordings():
+    items = []
+    if RECORDINGS_DIR.exists():
+        for d in sorted(RECORDINGS_DIR.iterdir(), reverse=True):
+            meta_f = d / "session.json"
+            if d.is_dir():
+                meta = json.loads(meta_f.read_text(encoding="utf-8")) if meta_f.exists() else {"name": d.name}
+                meta["dir"] = d.name
+                meta["files"] = sorted(p.name for p in d.iterdir() if p.is_file())
+                items.append(meta)
+    return jsonify(items)
+
+
+@app.get("/api/recordings/<dirname>/<path:fname>")
+def api_recording_file(dirname, fname):
+    folder = (RECORDINGS_DIR / dirname).resolve()
+    if RECORDINGS_DIR.resolve() not in folder.parents:
+        abort(404)
+    return send_from_directory(folder, fname, as_attachment=request.args.get("dl") == "1")
+
+
+@app.post("/api/open-folder/<dirname>")
+def api_open_folder(dirname):
+    folder = (RECORDINGS_DIR / dirname).resolve()
+    if RECORDINGS_DIR.resolve() in folder.parents and folder.exists():
+        os.startfile(folder)
+    return jsonify({"ok": True})
+
+
+def preload_whisper():
+    """Muat model Whisper di background saat start agar rekaman pertama tidak menunggu."""
+    try:
+        from atsa.transcriber import load_whisper
+        _, name, dev = load_whisper(CFG.get("whisper_model", "auto"), CFG.get("whisper_device", "auto"))
+        emit("status", {"message": f"Whisper siap: {name} ({dev})"})
+    except Exception as e:
+        emit("status", {"message": f"Gagal memuat Whisper: {e}"})
+
+
+if __name__ == "__main__":
+    RECORDINGS_DIR.mkdir(exist_ok=True)
+    threading.Thread(target=preload_whisper, daemon=True).start()
+    url = f"http://{CFG['host']}:{CFG['port']}"
+    print(f"ATSA berjalan di {url}")
+    if os.environ.get("ATSA_NO_BROWSER") != "1":
+        threading.Timer(1.0, lambda: webbrowser.open(url)).start()
+    app.run(host=CFG["host"], port=int(CFG["port"]), threaded=True, debug=False)

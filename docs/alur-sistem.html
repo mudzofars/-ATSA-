@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alur ATSA</title>
+<style>
+:root{
+  --bg:#f6f7fb;--panel:#ffffff;--ink:#1a1f2b;--muted:#667085;--line:#d9dee8;
+  --accent:#3b6cf6;--accent-soft:#e6edff;--rec:#e5484d;--ok:#1f9d6b;--ok-soft:#dff5ea;--warn:#c27c0e;--warn-soft:#fff2d9;
+  --llm:#8a4ff0;--llm-soft:#f0e8ff;--node:#ffffff;--shadow:0 1px 2px rgba(16,24,40,.06),0 4px 16px rgba(16,24,40,.06);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0f1115;--panel:#171a21;--ink:#e6e8ee;--muted:#8b93a5;--line:#2a2f3a;
+    --accent:#5b8cff;--accent-soft:#1b2540;--rec:#ff5c66;--ok:#3ccf8e;--ok-soft:#12321f;--warn:#ffb547;--warn-soft:#3a2c12;
+    --llm:#a97bff;--llm-soft:#2a1f45;--node:#1d212a;--shadow:none;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0f1115;--panel:#171a21;--ink:#e6e8ee;--muted:#8b93a5;--line:#2a2f3a;
+  --accent:#5b8cff;--accent-soft:#1b2540;--rec:#ff5c66;--ok:#3ccf8e;--ok-soft:#12321f;--warn:#ffb547;--warn-soft:#3a2c12;
+  --llm:#a97bff;--llm-soft:#2a1f45;--node:#1d212a;--shadow:none;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Segoe UI",system-ui,-apple-system,sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:28px 16px 48px}
+h1{font-size:26px;margin:0 0 4px;letter-spacing:-.3px}
+.lede{color:var(--muted);margin:0 0 20px;max-width:760px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow)}
+.diagram{padding:10px 10px 4px;overflow:hidden}
+svg{width:100%;height:auto;display:block}
+.node rect{fill:var(--node);stroke:var(--line);stroke-width:1.5;transition:all .35s}
+.node text{fill:var(--ink);font-size:14px;font-weight:600;text-anchor:middle}
+.node .sub{fill:var(--muted);font-size:11.5px;font-weight:400}
+.node .ico{font-size:22px}
+.node.on rect{stroke:var(--accent);stroke-width:2.5;fill:var(--accent-soft)}
+.node.llm.on rect{stroke:var(--llm);fill:var(--llm-soft)}
+.node.out.on rect{stroke:var(--ok);fill:var(--ok-soft)}
+.edge{fill:none;stroke:var(--line);stroke-width:2;transition:stroke .3s}
+.edge.on{stroke:var(--accent)}
+.edge.llm.on{stroke:var(--llm)}
+.edge.dash{stroke-dasharray:5 5}
+.elabel{fill:var(--muted);font-size:11px;text-anchor:middle}
+.dotp{fill:var(--accent)}
+.dotp.llm{fill:var(--llm)}
+.dotp.ok{fill:var(--ok)}
+.controls{display:flex;gap:8px;align-items:center;padding:12px 14px;border-top:1px solid var(--line);flex-wrap:wrap}
+button{font:inherit;font-size:14px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:8px;padding:7px 14px;cursor:pointer}
+button:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.steps{display:flex;gap:4px;flex:1;min-width:200px}
+.steps i{flex:1;height:6px;border-radius:3px;background:var(--line);cursor:pointer;transition:background .3s}
+.steps i.done{background:var(--accent)}
+.steps i.cur{background:var(--rec)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}
+@media (max-width:820px){.grid{grid-template-columns:1fr}}
+.explain{padding:18px 20px}
+.explain .k{font-size:12px;letter-spacing:.8px;text-transform:uppercase;color:var(--accent);font-weight:600}
+.explain h2{margin:4px 0 8px;font-size:20px}
+.explain p{margin:0 0 10px}
+.explain ul{margin:0;padding-left:18px}
+.explain li{margin:3px 0}
+.explain code{background:var(--accent-soft);padding:1px 6px;border-radius:5px;font-size:13px}
+.demo{padding:0;overflow:hidden;display:flex;flex-direction:column;min-height:330px}
+.demo .bar{display:flex;align-items:center;gap:8px;padding:9px 14px;border-bottom:1px solid var(--line);font-size:13px;color:var(--muted)}
+.demo .bar b{color:var(--ink)}
+.demo .rd{width:9px;height:9px;border-radius:50%;background:var(--muted)}
+.demo .rd.rec{background:var(--rec);animation:blink 1s infinite}
+@keyframes blink{50%{opacity:.3}}
+.demo .body{padding:14px;flex:1;font-size:14px}
+.src{display:flex;align-items:center;gap:10px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;margin-bottom:6px;transition:all .3s}
+.src.sel{border-color:var(--accent);background:var(--accent-soft)}
+.src .box{width:16px;height:16px;border:2px solid var(--muted);border-radius:4px;display:grid;place-items:center;font-size:11px;color:#fff}
+.src.sel .box{background:var(--accent);border-color:var(--accent)}
+.src .tag{margin-left:auto;font-size:11px;color:var(--ok)}
+.meter{height:6px;background:var(--line);border-radius:3px;overflow:hidden;flex:1}
+.meter i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--ok),var(--warn));transition:width .1s}
+.wave{display:flex;align-items:center;gap:2px;height:60px;margin:10px 0}
+.wave i{flex:1;background:var(--accent);border-radius:2px;opacity:.75;transition:height .12s}
+.line{display:grid;grid-template-columns:48px 1fr;gap:8px;padding:4px 0;animation:fade .4s}
+.line .t{color:var(--muted);font:12px Consolas,monospace;padding-top:2px}
+@keyframes fade{from{opacity:0;transform:translateY(5px)}}
+.bad{color:var(--warn);border-bottom:1px dotted var(--warn)}
+.old{color:var(--muted);text-decoration:line-through;margin-right:4px}
+.fix{color:var(--ok);font-weight:600}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
+.chips span{background:var(--llm-soft);color:var(--llm);border-radius:12px;padding:2px 10px;font-size:12.5px;animation:fade .4s}
+.ctx{border:1px dashed var(--llm);border-radius:10px;padding:10px 12px;margin-bottom:10px}
+.ctx .lbl{font-size:11px;color:var(--llm);text-transform:uppercase;letter-spacing:.7px;font-weight:600}
+.sum h4{margin:6px 0 4px}
+.sum ul{margin:0 0 6px;padding-left:18px}
+.files{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.file{border:1px solid var(--line);border-radius:9px;padding:9px 10px;animation:fade .4s}
+.file b{display:block;font-size:13.5px}
+.file small{color:var(--muted)}
+.caret::after{content:"▍";color:var(--accent);animation:blink .8s infinite}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);padding:4px 14px 10px}
+.legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:-1px;background:var(--c)}
+.arch{margin-top:16px;padding:18px 20px}
+.arch h2{font-size:18px;margin:0 0 10px}
+.arch table{width:100%;border-collapse:collapse;font-size:14px}
+.arch td,.arch th{border-bottom:1px solid var(--line);padding:7px 8px;text-align:left;vertical-align:top}
+.arch th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.6px}
+.arch code{background:var(--accent-soft);padding:1px 6px;border-radius:5px;font-size:13px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Alur Sistem ATSA</h1>
+  <p class="lede" style="margin-top:-6px"><b>A</b>udio · <b>T</b>ext · <b>S</b>ummary · <b>A</b>nalysis — by mudzofars</p>
+  <p class="lede">Dari memilih sumber audio, merekam, transkripsi live, deteksi konteks oleh AI, sampai menjadi file audio, transkrip yang sudah dikoreksi, dan ringkasan. Tekan <b>Putar</b> atau klik tiap tahap.</p>
+
+  <div class="panel diagram">
+    <svg viewBox="0 0 1100 520" role="img" aria-label="Diagram alur ATSA">
+      <defs>
+        <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/>
+        </marker>
+      </defs>
+
+      <!-- edges -->
+      <path id="e-src-cap" class="edge" d="M170,200 L250,200" marker-end="url(#arr)"/>
+      <path id="e-cap-mix" class="edge" d="M380,200 L440,200" marker-end="url(#arr)"/>
+      <path id="e-mix-wav" class="edge" d="M505,240 L505,350" marker-end="url(#arr)"/>
+      <path id="e-mix-asr" class="edge" d="M570,200 L630,200" marker-end="url(#arr)"/>
+      <path id="e-asr-live" class="edge" d="M760,200 L820,200" marker-end="url(#arr)"/>
+      <path id="e-live-ctx" class="edge llm" d="M885,160 L885,95 L842,95" marker-end="url(#arr)"/>
+      <path id="e-ctx-asr" class="edge llm dash" d="M738,95 L695,95 L695,158" marker-end="url(#arr)"/>
+      <path id="e-live-cor" class="edge" d="M885,240 L885,350" marker-end="url(#arr)"/>
+      <path id="e-ctx-cor" class="edge llm dash" d="M790,130 L790,330 L818,360" marker-end="url(#arr)"/>
+      <path id="e-cor-sum" class="edge llm" d="M885,430 L885,450 L1010,450 L1010,430" marker-end="url(#arr)"/>
+      <path id="e-wav-out" class="edge" d="M505,430 L505,480" marker-end="url(#arr)"/>
+
+      <text class="elabel" x="600" y="190">16 kHz</text>
+      <text class="elabel" x="520" y="300" text-anchor="start">48 kHz</text>
+      <text class="elabel" x="864" y="86">transkrip</text>
+      <text class="elabel" x="716" y="86">glosarium</text>
+      <text class="elabel" x="905" y="300" text-anchor="start">saat Stop</text>
+
+      <!-- nodes -->
+      <g class="node" id="n-src"><rect x="30" y="140" width="140" height="120" rx="14"/>
+        <text class="ico" x="100" y="180">🎧</text><text x="100" y="210">Sumber Audio</text>
+        <text class="sub" x="100" y="230">App · Sistem · Mic</text></g>
+      <g class="node" id="n-cap"><rect x="250" y="140" width="130" height="120" rx="14"/>
+        <text class="ico" x="315" y="180">🔌</text><text x="315" y="210">Capture</text>
+        <text class="sub" x="315" y="230">WASAPI loopback</text></g>
+      <g class="node" id="n-mix"><rect x="440" y="140" width="130" height="100" rx="14"/>
+        <text class="ico" x="505" y="175">🎚️</text><text x="505" y="205">Mixer</text>
+        <text class="sub" x="505" y="224">gain · sinkron</text></g>
+      <g class="node" id="n-asr"><rect x="630" y="160" width="130" height="80" rx="14"/>
+        <text x="695" y="195">Whisper</text>
+        <text class="sub" x="695" y="215">lokal · GPU/CPU</text></g>
+      <g class="node" id="n-live"><rect x="820" y="160" width="130" height="80" rx="14"/>
+        <text x="885" y="195">Transkrip Live</text>
+        <text class="sub" x="885" y="215">per segmen</text></g>
+      <g class="node llm" id="n-ctx"><rect x="740" y="60" width="100" height="70" rx="14"/>
+        <text x="790" y="90">Konteks</text>
+        <text class="sub" x="790" y="110">Claude</text></g>
+      <g class="node out" id="n-wav"><rect x="440" y="350" width="130" height="80" rx="14"/>
+        <text class="ico" x="505" y="382">💾</text><text x="505" y="410">audio.wav</text></g>
+      <g class="node llm" id="n-cor"><rect x="820" y="350" width="130" height="80" rx="14"/>
+        <text x="885" y="385">Koreksi</text>
+        <text class="sub" x="885" y="405">salah dengar</text></g>
+      <g class="node llm" id="n-sum"><rect x="960" y="350" width="110" height="80" rx="14"/>
+        <text x="1015" y="385">Ringkasan</text>
+        <text class="sub" x="1015" y="405">Claude</text></g>
+      <g class="node out" id="n-out"><rect x="300" y="480" width="770" height="34" rx="10"/>
+        <text x="685" y="502" class="sub" style="font-size:13px">📁 recordings/&lt;sesi&gt;/ — audio.wav · transcript.txt · transcript.srt · transcript.json · context.json · corrections.json · summary.md</text></g>
+      <g id="particles"></g>
+    </svg>
+    <div class="legend">
+      <span style="--c:var(--accent)">aliran audio / teks</span>
+      <span style="--c:var(--llm)">AI (Claude) — konteks, koreksi, ringkasan</span>
+      <span style="--c:var(--ok)">file hasil</span>
+    </div>
+    <div class="controls">
+      <button id="prev" aria-label="Tahap sebelumnya">◀</button>
+      <button id="play" class="primary">▶ Putar</button>
+      <button id="next" aria-label="Tahap berikutnya">▶▶</button>
+      <div class="steps" id="steps"></div>
+      <span id="stepNo" style="color:var(--muted);font-size:13px;min-width:60px;text-align:right"></span>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="panel explain" id="explain"></div>
+    <div class="panel demo">
+      <div class="bar"><span class="rd" id="rd"></span><b>ATSA</b><span id="demoTitle">simulasi</span><span style="margin-left:auto" id="clock">00:00</span></div>
+      <div class="body" id="demo"></div>
+    </div>
+  </div>
+
+  <div class="panel arch">
+    <h2>Komponen &amp; teknologi</h2>
+    <table>
+      <tr><th>Komponen</th><th>Teknologi</th><th>Peran</th></tr>
+      <tr><td>Capture per-aplikasi</td><td><code>ProcLoopback.exe</code> (C#, WASAPI Process Loopback)</td><td>Merekam audio satu proses beserta child-nya (mis. semua proses Chrome/Zoom), atau seluruh sistem kecuali ATSA sendiri.</td></tr>
+      <tr><td>Mikrofon</td><td><code>sounddevice</code> (WASAPI)</td><td>Suara Anda sendiri, bisa digabung dengan audio aplikasi (cocok untuk meeting).</td></tr>
+      <tr><td>Mixer</td><td>NumPy, jitter buffer 200 ms</td><td>Menyelaraskan semua sumber, atur volume/mute, simpan WAV 48 kHz stereo, kirim 16 kHz mono ke ASR.</td></tr>
+      <tr><td>Transkripsi</td><td><code>faster-whisper</code> (large-v3-turbo di GPU, small di CPU)</td><td>Segmenter memotong di jeda bicara; prompt &amp; hotwords diisi glosarium dari konteks.</td></tr>
+      <tr><td>Deteksi konteks</td><td>Claude (<code>claude-opus-5-5</code>, structured output)</td><td>Tiap ±45 detik: topik, domain, bahasa, pembicara, glosarium, dugaan salah dengar → umpan balik ke Whisper.</td></tr>
+      <tr><td>Koreksi &amp; ringkasan</td><td>Claude</td><td>Setelah Stop: koreksi salah dengar berdasarkan konteks penuh, lalu notulen Markdown (poin, keputusan, tindak lanjut).</td></tr>
+      <tr><td>UI</td><td>Flask + Server-Sent Events</td><td>Antarmuka web lokal di <code>http://127.0.0.1:8765</code> dengan meter level, transkrip live, panel konteks, riwayat.</td></tr>
+    </table>
+  </div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const STEPS = [
+  { key:"Tahap 1", title:"Pilih sumber audio", nodes:["n-src"], edges:[],
+    html:`<p>Seperti OBS, Anda memilih <b>dari mana</b> audio diambil. Daftar aplikasi dibaca dari sesi audio Windows, dan yang sedang memutar suara ditandai.</p>
+      <ul><li><b>Aplikasi tertentu</b> — Zoom, Teams, Chrome, Spotify, dll.</li><li><b>Seluruh sistem</b> — semua aplikasi sekaligus.</li><li><b>Mikrofon</b> — bisa digabung dengan aplikasi.</li></ul>
+      <p>Opsional: isi <b>petunjuk konteks</b> (topik, nama peserta, istilah) agar AI lebih cepat paham.</p>`, demo:"sources" },
+  { key:"Tahap 2", title:"Capture per-aplikasi", nodes:["n-src","n-cap"], edges:["e-src-cap"],
+    html:`<p>Helper native <code>ProcLoopback.exe</code> memakai <b>WASAPI Process Loopback</b> (Windows 10 2004+ / 11). Audio diambil <i>digital</i> langsung dari aplikasi, bukan lewat speaker, jadi bersih dari noise ruangan.</p>
+      <ul><li>Mode <code>include</code>: hanya proses target + child-nya.</li><li>Mode <code>exclude</code>: semua audio sistem kecuali ATSA.</li><li>Format: PCM 48 kHz stereo → dialirkan ke Python.</li></ul>`, demo:"wave" },
+  { key:"Tahap 3", title:"Mixer & simpan audio", nodes:["n-cap","n-mix","n-wav"], edges:["e-cap-mix","e-mix-wav"],
+    html:`<p>Mixer menyelaraskan semua sumber mengikuti jam dinding (jitter buffer 200 ms), menerapkan <b>volume &amp; mute</b> per sumber, lalu:</p>
+      <ul><li>menulis <code>audio.wav</code> 48 kHz stereo secara bertahap (aman bila aplikasi tertutup mendadak),</li><li>men-downsample ke 16 kHz mono untuk transkripsi.</li></ul>`, demo:"meters" },
+  { key:"Tahap 4", title:"Transkripsi live", nodes:["n-mix","n-asr","n-live"], edges:["e-mix-asr","e-asr-live"],
+    html:`<p>Segmenter berbasis energi memotong audio di <b>jeda bicara</b> (2,5–18 detik), lalu <code>faster-whisper</code> mentranskripsi tiap potongan di GPU. Teks muncul di layar beberapa detik setelah diucapkan.</p>
+      <p>Kata dengan <b>confidence rendah</b> diberi tanda kuning, karena kemungkinan salah dengar.</p>`, demo:"live" },
+  { key:"Tahap 5", title:"Deteksi konteks otomatis", nodes:["n-live","n-ctx","n-asr"], edges:["e-live-ctx","e-ctx-asr"], llm:true,
+    html:`<p>Tiap ±45 detik, transkrip terbaru dikirim ke <b>Claude</b> yang mengembalikan JSON terstruktur: topik, domain, bahasa, pembicara, <b>glosarium</b> istilah, dan dugaan salah dengar.</p>
+      <p>Glosarium <b>diumpankan balik</b> ke Whisper (<code>initial_prompt</code> + <code>hotwords</code>), sehingga kalimat berikutnya mengeja istilah dengan benar. Inilah yang mencegah “salah dengar”.</p>`, demo:"context" },
+  { key:"Tahap 6", title:"Stop → koreksi berbasis konteks", nodes:["n-live","n-cor","n-ctx"], edges:["e-live-cor","e-ctx-cor"], llm:true,
+    html:`<p>Saat Anda menekan <b>Stop</b>, sisa antrean ditranskripsi, lalu Claude membaca <b>seluruh</b> transkrip beserta konteks final dan mengusulkan koreksi per segmen.</p>
+      <ul><li>Hanya salah dengar yang jelas: istilah, nama, akronim.</li><li>Gaya bicara tidak diubah.</li><li>Teks asli tetap disimpan (<code>transcript_raw.json</code>, <code>corrections.json</code>).</li></ul>`, demo:"correct" },
+  { key:"Tahap 7", title:"Ringkasan / notulen", nodes:["n-cor","n-sum"], edges:["e-cor-sum"], llm:true,
+    html:`<p>Transkrip yang sudah dikoreksi diringkas menjadi notulen Markdown yang <b>di-stream</b> langsung ke layar:</p>
+      <ul><li>Ringkasan &amp; konteks acara</li><li>Poin penting dengan timestamp</li><li>Keputusan, tindak lanjut (tugas · PIC · tenggat)</li><li>Pertanyaan terbuka &amp; glosarium</li></ul>`, demo:"summary" },
+  { key:"Tahap 8", title:"Semua hasil tersimpan", nodes:["n-wav","n-out","n-sum"], edges:["e-wav-out"], out:true,
+    html:`<p>Setiap sesi punya folder sendiri di <code>recordings/</code>. Semua bisa dibuka lagi dari panel <b>Riwayat</b> di aplikasi.</p>
+      <ul><li><code>audio.wav</code> — rekaman asli</li><li><code>transcript.txt / .srt / .json</code> — transkrip (SRT siap untuk subtitle)</li><li><code>context.json</code>, <code>corrections.json</code></li><li><code>summary.md</code> — notulen</li></ul>`, demo:"files" },
+];
+
+let cur = 0, playing = false, timers = [], raf = 0;
+const stepsEl = $("#steps");
+STEPS.forEach((s,i)=>{ const b=document.createElement("i"); b.title=s.title; b.onclick=()=>{stopPlay(); go(i);}; stepsEl.appendChild(b); });
+
+function clearTimers(){ timers.forEach(clearTimeout); timers.forEach(clearInterval); timers = []; cancelAnimationFrame(raf); }
+const later = (fn, ms) => timers.push(setTimeout(fn, ms));
+const every = (fn, ms) => timers.push(setInterval(fn, ms));
+
+function go(i){
+  clearTimers();
+  cur = (i + STEPS.length) % STEPS.length;
+  const s = STEPS[cur];
+  document.querySelectorAll(".node").forEach(n=>n.classList.toggle("on", s.nodes.includes(n.id)));
+  document.querySelectorAll(".edge").forEach(e=>e.classList.toggle("on", s.edges.includes(e.id)));
+  [...stepsEl.children].forEach((b,k)=>b.className = k<cur ? "done" : k===cur ? "cur" : "");
+  $("#stepNo").textContent = `${cur+1} / ${STEPS.length}`;
+  $("#explain").innerHTML = `<div class="k">${s.key}</div><h2>${s.title}</h2>${s.html}`;
+  animateParticles(s);
+  DEMOS[s.demo]();
+  if (playing) later(()=>go(cur+1), 7000);
+}
+
+// partikel mengalir di sepanjang edge yang aktif
+function animateParticles(s){
+  const g = $("#particles"); g.innerHTML = "";
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const items = [];
+  s.edges.forEach((id, k) => {
+    const path = document.getElementById(id), len = path.getTotalLength();
+    const cls = path.classList.contains("llm") ? "llm" : (s.out ? "ok" : "");
+    for (let j=0;j<3;j++){
+      const c = document.createElementNS("http://www.w3.org/2000/svg","circle");
+      c.setAttribute("r", 4.5); c.setAttribute("class", "dotp " + cls); g.appendChild(c);
+      items.push({c, path, len, off: j/3 + k*0.15});
+    }
+  });
+  if (reduce){ items.forEach(it=>{ const p=it.path.getPointAtLength(it.len*0.5); it.c.setAttribute("cx",p.x); it.c.setAttribute("cy",p.y); }); return; }
+  const t0 = performance.now();
+  const tick = now => {
+    const t = (now - t0) / 1600;
+    items.forEach(it => { const f = (t + it.off) % 1; const p = it.path.getPointAtLength(it.len * f);
+      it.c.setAttribute("cx", p.x); it.c.setAttribute("cy", p.y); it.c.setAttribute("opacity", Math.sin(f*Math.PI).toFixed(2)); });
+    raf = requestAnimationFrame(tick);
+  };
+  raf = requestAnimationFrame(tick);
+}
+
+// ---------------------------------------------------------------- demo kanan
+const demo = $("#demo");
+const setBar = (title, rec) => { $("#demoTitle").textContent = title; $("#rd").className = "rd" + (rec ? " rec" : ""); };
+let clockSec = 0;
+const runClock = () => { clockSec = 0; $("#clock").textContent = "00:00"; every(()=>{ clockSec++; $("#clock").textContent = "00:" + String(clockSec).padStart(2,"0"); }, 1000); };
+
+const LINES = [
+  ["00:03","Oke, kita mulai rapat evaluasi kinerja triwulan tiga."],
+  ["00:09",'Pertama soal realisasi <span class="bad">ar kap</span> unit pembangkit Muara Karang.'],
+  ["00:16",'Angka <span class="bad">ekuivalen availability faktor</span> kita masih di bawah target.'],
+  ["00:24","Pak Budi, tolong siapkan data gangguan bulan September ya."],
+];
+const LINES_AFTER = [
+  ["00:31","Untuk RKAP 2027 kita perlu revisi target EAF jadi 88 persen."],
+  ["00:38","Lalu derating di PLTGU Muara Karang blok dua harus diselesaikan."],
+];
+
+const DEMOS = {
+  sources(){
+    setBar("pilih sumber", false); $("#clock").textContent="00:00";
+    demo.innerHTML = [["Seluruh audio sistem",""],["Zoom — Rapat Evaluasi TW3","memutar"],["Chrome — YouTube",""],["Mikrofon (Realtek)",""]]
+      .map(([n,t],i)=>`<div class="src" id="s${i}"><span class="box">✓</span>${n}<span class="tag">${t}</span></div>`).join("")
+      + `<div style="margin-top:10px;color:var(--muted);font-size:13px">Petunjuk konteks:</div><div id="hintTxt" class="caret" style="font-size:13.5px"></div>`;
+    later(()=>$("#s1").classList.add("sel"), 900);
+    later(()=>$("#s3").classList.add("sel"), 1800);
+    const hint = "Rapat evaluasi kinerja pembangkit, peserta: Pak Budi, Bu Sari";
+    let k = 0; later(()=>every(()=>{ $("#hintTxt").textContent = hint.slice(0, ++k); }, 45), 2400);
+  },
+  wave(){
+    setBar("merekam", true); runClock();
+    demo.innerHTML = `<div style="font-size:13px;color:var(--muted)">Zoom.exe (PID 14820, + 3 child) → ProcLoopback include</div>
+      <div class="wave" id="wave">${"<i></i>".repeat(48)}</div>
+      <div style="font-size:13px;color:var(--muted)">Mikrofon → sounddevice WASAPI</div><div class="wave" id="wave2">${"<i></i>".repeat(48)}</div>`;
+    const bars = [...document.querySelectorAll("#wave i")], bars2 = [...document.querySelectorAll("#wave2 i")];
+    let ph = 0;
+    every(()=>{ ph += .35;
+      bars.forEach((b,i)=>b.style.height = (8 + Math.abs(Math.sin(i*.45+ph)*Math.cos(i*.13+ph*.7))*50) + "px");
+      bars2.forEach((b,i)=>b.style.height = (4 + Math.abs(Math.sin(i*.8+ph*1.3))*(Math.sin(ph*.5)>0?18:4)) + "px");
+    }, 110);
+  },
+  meters(){
+    setBar("merekam", true); runClock();
+    demo.innerHTML = `${["Zoom — Rapat","Mikrofon","MASTER"].map((n,i)=>`<div style="display:flex;align-items:center;gap:10px;margin:10px 0"><span style="width:120px;font-size:13px">${n}</span><div class="meter"><i id="m${i}"></i></div><span style="font-size:12px;color:var(--muted)">${i<2?"vol 100%":""}</span></div>`).join("")}
+      <div class="file" style="margin-top:14px"><b>💾 audio.wav</b><small id="wavsz">48 kHz · stereo · 0.0 MB</small></div>`;
+    let mb = 0;
+    every(()=>{ const a=Math.random()*.7+.2, b=Math.random()*.3; $("#m0").style.width=a*100+"%"; $("#m1").style.width=b*100+"%"; $("#m2").style.width=Math.min(1,a+b*.6)*100+"%"; }, 120);
+    every(()=>{ mb += .19; $("#wavsz").textContent = `48 kHz · stereo · ${mb.toFixed(1)} MB`; }, 1000);
+  },
+  live(){
+    setBar("transkrip live", true); runClock();
+    demo.innerHTML = `<div id="lines"></div>`;
+    LINES.forEach((l,i)=>later(()=>$("#lines").insertAdjacentHTML("beforeend",`<div class="line"><span class="t">${l[0]}</span><span>${l[1]}</span></div>`), 700 + i*1400));
+  },
+  context(){
+    setBar("konteks terdeteksi", true); runClock();
+    demo.innerHTML = `<div class="ctx"><div class="lbl">Konteks (Claude)</div><div id="topic" style="font-weight:600;margin:4px 0">menganalisis…</div><div class="chips" id="gl"></div></div><div id="lines"></div>`;
+    later(()=>$("#topic").textContent = "Evaluasi kinerja pembangkit TW3 · rapat internal", 900);
+    ["RKAP","EAF (Equivalent Availability Factor)","PLTGU Muara Karang","derating","Pak Budi"].forEach((g,i)=>later(()=>$("#gl").insertAdjacentHTML("beforeend",`<span>${g}</span>`), 1300+i*350));
+    LINES_AFTER.forEach((l,i)=>later(()=>$("#lines").insertAdjacentHTML("beforeend",`<div class="line"><span class="t">${l[0]}</span><span>${l[1].replace(/(RKAP|EAF|derating|PLTGU)/g,'<span class="fix">$1</span>')}</span></div>`), 3400+i*1300));
+  },
+  correct(){
+    setBar("memproses: koreksi", false); $("#clock").textContent="00:45";
+    demo.innerHTML = `<div id="lines">${LINES.map(l=>`<div class="line"><span class="t">${l[0]}</span><span>${l[1]}</span></div>`).join("")}</div>
+      <div id="why" style="margin-top:10px;font-size:13px;color:var(--muted)"></div>`;
+    const ls = document.querySelectorAll("#lines .line span:last-child");
+    later(()=>{ ls[1].innerHTML = 'Pertama soal realisasi <span class="old">ar kap</span><span class="fix">RKAP</span> unit pembangkit Muara Karang.';
+      $("#why").innerHTML = "✔ “ar kap” → <b>RKAP</b>: konteks rapat kinerja pembangkit, akronim anggaran tahunan."; }, 1200);
+    later(()=>{ ls[2].innerHTML = 'Angka <span class="old">ekuivalen availability faktor</span><span class="fix">Equivalent Availability Factor (EAF)</span> kita masih di bawah target.';
+      $("#why").innerHTML += "<br>✔ istilah teknis dieja sesuai glosarium."; }, 2800);
+  },
+  summary(){
+    setBar("memproses: ringkasan", false); $("#clock").textContent="00:45";
+    const md = `<div class="sum"><h4># Evaluasi Kinerja Pembangkit TW3</h4><b>Konteks:</b> rapat internal · Pak Budi, Bu Sari<h4>Poin Penting</h4><ul><li>EAF Muara Karang di bawah target [00:16]</li><li>Target EAF RKAP 2027 direvisi ke 88% [00:31]</li></ul><h4>Tindak Lanjut</h4><ul><li>Data gangguan September — <b>Pak Budi</b></li><li>Selesaikan derating PLTGU blok 2</li></ul></div>`;
+    demo.innerHTML = `<div id="sumBox" class="caret"></div>`;
+    // ketik bertahap per elemen
+    const tmp = document.createElement("div"); tmp.innerHTML = md;
+    const parts = [...tmp.firstChild.childNodes]; let i = 0;
+    const box = document.createElement("div"); box.className = "sum"; $("#sumBox").appendChild(box);
+    every(()=>{ if (i < parts.length) box.appendChild(parts[i++].cloneNode(true)); else $("#sumBox").classList.remove("caret"); }, 450);
+  },
+  files(){
+    setBar("selesai", false); $("#clock").textContent="00:45";
+    const f = [["💾 audio.wav","rekaman asli"],["📄 transcript.txt","dengan timestamp"],["🎬 transcript.srt","subtitle"],["🧾 transcript.json","segmen + confidence"],["🧭 context.json","topik & glosarium"],["✏️ corrections.json","daftar koreksi"],["📝 summary.md","notulen"]];
+    demo.innerHTML = `<div style="font-size:13px;color:var(--muted);margin-bottom:8px">recordings/2026-11-23_093000_Rapat-Evaluasi-TW3/</div><div class="files" id="fl"></div>`;
+    f.forEach((x,i)=>later(()=>$("#fl").insertAdjacentHTML("beforeend",`<div class="file"><b>${x[0]}</b><small>${x[1]}</small></div>`), 250*i));
+  },
+};
+
+function stopPlay(){ playing = false; $("#play").textContent = "▶ Putar"; }
+$("#play").onclick = () => { playing = !playing; $("#play").textContent = playing ? "❚❚ Jeda" : "▶ Putar"; if (playing) go(cur); else clearTimers(), go(cur); };
+$("#next").onclick = () => { stopPlay(); go(cur+1); };
+$("#prev").onclick = () => { stopPlay(); go(cur-1); };
+document.querySelectorAll(".node").forEach(n => n.style.cursor = "pointer");
+document.querySelectorAll(".node").forEach(n => n.addEventListener("click", () => {
+  const i = STEPS.findIndex(s => s.nodes[s.nodes.length-1] === n.id || s.nodes.includes(n.id)); if (i>=0){ stopPlay(); go(i); }
+}));
+go(0);
+</script>
+</body>
+</html>

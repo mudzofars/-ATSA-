@@ -1,0 +1,279 @@
+"""Transkripsi live dengan faster-whisper.
+
+Alur: audio 16 kHz mono -> segmenter berbasis energi (memotong di jeda bicara)
+      -> antrean -> worker Whisper -> segmen ber-timestamp.
+
+Konteks yang dideteksi LLM (topik + glosarium istilah) disuntikkan ke Whisper
+sebagai `initial_prompt` dan `hotwords`, sehingga istilah khusus/nama orang
+lebih jarang salah dengar.
+"""
+
+from __future__ import annotations
+
+import os
+import queue
+import sys
+import threading
+import time
+from dataclasses import dataclass, asdict, field
+from pathlib import Path
+from typing import Callable
+
+import numpy as np
+
+ASR_SR = 16000
+FRAME = 480  # 30 ms
+
+
+def _add_cuda_dll_dirs() -> None:
+    """Daftarkan DLL CUDA dari paket pip nvidia-* (cublas, cudnn) agar ctranslate2 bisa memakai GPU."""
+    base = Path(sys.prefix) / "Lib" / "site-packages" / "nvidia"
+    if not base.exists():
+        return
+    for sub in base.iterdir():
+        bin_dir = sub / "bin"
+        if bin_dir.is_dir():
+            os.add_dll_directory(str(bin_dir))
+            os.environ["PATH"] = str(bin_dir) + os.pathsep + os.environ.get("PATH", "")
+
+
+_add_cuda_dll_dirs()
+
+
+def _collapse_repeats(text: str) -> str:
+    """Buang kalimat yang terulang berturut-turut (halusinasi umum Whisper)."""
+    import re
+
+    parts = re.split(r"(?<=[.!?。])\s+", text)
+    out: list[str] = []
+    for p in parts:
+        key = re.sub(r"\W+", " ", p).strip().lower()
+        if out and key and key == re.sub(r"\W+", " ", out[-1]).strip().lower():
+            continue
+        out.append(p)
+    return " ".join(out)
+
+
+@dataclass
+class Segment:
+    id: int
+    start: float
+    end: float
+    text: str
+    confidence: float          # 0..1, dari avg_logprob
+    language: str = ""
+    corrected: str | None = None
+    words_low: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+_MODEL_CACHE: dict[tuple, object] = {}
+_MODEL_LOCK = threading.Lock()
+
+
+def load_whisper(model_name: str = "auto", device: str = "auto"):
+    """Muat model sekali saja (cache). 'auto': GPU -> large-v3-turbo fp16, CPU -> small int8."""
+    from faster_whisper import WhisperModel
+    import ctranslate2
+
+    if device == "auto":
+        device = "cuda" if ctranslate2.get_cuda_device_count() > 0 else "cpu"
+    if model_name == "auto":
+        model_name = "large-v3-turbo" if device == "cuda" else "small"
+    compute = "float16" if device == "cuda" else "int8"
+    key = (model_name, device, compute)
+    with _MODEL_LOCK:
+        if key not in _MODEL_CACHE:
+            print(f"[whisper] memuat model {model_name} di {device} ({compute}) ...")
+            try:
+                _MODEL_CACHE[key] = WhisperModel(model_name, device=device, compute_type=compute)
+            except Exception as e:
+                if device == "cuda":
+                    print(f"[whisper] GPU gagal ({e}); beralih ke CPU")
+                    return load_whisper("small" if model_name == "large-v3-turbo" else model_name, "cpu")
+                raise
+        return _MODEL_CACHE[key], model_name, device
+
+
+class Segmenter:
+    """Memotong stream audio menjadi potongan ucapan di titik jeda (silence)."""
+
+    def __init__(self, on_chunk: Callable[[float, np.ndarray], None],
+                 min_len=2.5, max_len=18.0, silence_cut=0.6):
+        self.on_chunk = on_chunk
+        self.min_len, self.max_len, self.silence_cut = min_len, max_len, silence_cut
+        self.buf = np.zeros(0, dtype=np.float32)
+        self.chunk: list[np.ndarray] = []
+        self.chunk_frames = 0
+        self.chunk_start = 0.0
+        self.t = 0.0                 # waktu (detik) frame berikutnya
+        self.noise_db = -60.0
+        self.silent_run = 0
+        self.speech_frames = 0
+        self.frame_db: list[float] = []
+
+    def push(self, audio: np.ndarray) -> None:
+        self.buf = np.concatenate([self.buf, audio])
+        n = len(self.buf) // FRAME
+        for i in range(n):
+            self._frame(self.buf[i * FRAME:(i + 1) * FRAME])
+        self.buf = self.buf[n * FRAME:]
+
+    def _frame(self, f: np.ndarray) -> None:
+        rms = float(np.sqrt(np.mean(f * f)) + 1e-9)
+        db = 20 * np.log10(rms)
+        # estimasi noise floor adaptif
+        self.noise_db = min(db, self.noise_db + 0.02) if db < self.noise_db + 3 else self.noise_db + 0.005
+        threshold = max(self.noise_db + 9, -52)
+        is_speech = db > threshold
+
+        if not self.chunk:
+            self.chunk_start = self.t
+        self.chunk.append(f)
+        self.chunk_frames += 1
+        self.frame_db.append(db)
+        self.t += FRAME / ASR_SR
+        if is_speech:
+            self.speech_frames += 1
+            self.silent_run = 0
+        else:
+            self.silent_run += 1
+
+        length = self.chunk_frames * FRAME / ASR_SR
+        silence = self.silent_run * FRAME / ASR_SR
+        if length >= self.min_len and silence >= self.silence_cut:
+            self._emit()
+        elif length >= self.max_len:
+            # potong di frame paling sunyi pada 2 detik terakhir
+            tail = int(2.0 * ASR_SR / FRAME)
+            dbs = self.frame_db[-tail:]
+            cut = len(self.chunk) - tail + int(np.argmin(dbs)) + 1
+            self._emit(cut)
+        elif not self.speech_frames and length >= 5:
+            self._reset(self.t)  # buang keheningan panjang
+
+    def _reset(self, start: float) -> None:
+        self.chunk, self.frame_db = [], []
+        self.chunk_frames = self.speech_frames = self.silent_run = 0
+        self.chunk_start = start
+
+    def _emit(self, cut: int | None = None) -> None:
+        cut = len(self.chunk) if cut is None else cut
+        head, rest = self.chunk[:cut], self.chunk[cut:]
+        rest_db = self.frame_db[cut:]
+        if self.speech_frames >= 8 and head:
+            self.on_chunk(self.chunk_start, np.concatenate(head))
+        new_start = self.chunk_start + cut * FRAME / ASR_SR
+        self._reset(new_start)
+        if rest:
+            self.chunk, self.frame_db = rest, rest_db
+            self.chunk_frames = len(rest)
+            self.speech_frames = sum(1 for d in rest_db if d > max(self.noise_db + 9, -52))
+
+    def flush(self) -> None:
+        if self.chunk and self.speech_frames >= 8:
+            self.on_chunk(self.chunk_start, np.concatenate(self.chunk))
+        self._reset(self.t)
+
+
+class LiveTranscriber:
+    def __init__(self, cfg: dict, on_segment: Callable[[Segment], None],
+                 on_status: Callable[[str], None] | None = None):
+        self.cfg = cfg
+        self.on_segment = on_segment
+        self.on_status = on_status or (lambda s: None)
+        self.q: queue.Queue = queue.Queue()
+        self.segments: list[Segment] = []
+        self.segmenter = Segmenter(lambda st, a: self.q.put((st, a)))
+        self.glossary: list[str] = []
+        self.topic_hint: str = ""
+        self.language = None if cfg.get("language", "auto") == "auto" else cfg["language"]
+        self.detected_language = ""
+        self._worker = threading.Thread(target=self._run, daemon=True, name="whisper")
+        self._stop = False
+        self.model = None
+        self.model_name = ""
+        self.device = ""
+
+    # ---- dipanggil oleh session ----
+    def start(self) -> None:
+        self._worker.start()
+
+    def push_audio(self, audio_16k: np.ndarray) -> None:
+        self.segmenter.push(audio_16k)
+
+    def set_context(self, topic: str, glossary: list[str]) -> None:
+        self.topic_hint = topic
+        self.glossary = [g for g in glossary if g][:40]
+
+    def finish(self, timeout: float = 600) -> None:
+        self.segmenter.flush()
+        self.q.put(None)
+        self._worker.join(timeout=timeout)
+
+    def pending(self) -> int:
+        return self.q.qsize()
+
+    # ---- worker ----
+    def _prompt(self) -> str:
+        parts = []
+        if self.topic_hint:
+            parts.append(f"Topik: {self.topic_hint}.")
+        if self.glossary:
+            parts.append("Istilah: " + ", ".join(self.glossary) + ".")
+        tail = " ".join(s.text for s in self.segments[-3:])[-300:]
+        if tail:
+            parts.append(tail)
+        return " ".join(parts)[-800:]
+
+    def _run(self) -> None:
+        self.on_status("Memuat model Whisper...")
+        try:
+            self.model, self.model_name, self.device = load_whisper(
+                self.cfg.get("whisper_model", "auto"), self.cfg.get("whisper_device", "auto"))
+        except Exception as e:
+            self.on_status(f"Gagal memuat Whisper: {e}")
+            return
+        self.on_status(f"Whisper siap: {self.model_name} ({self.device})")
+        while True:
+            item = self.q.get()
+            if item is None:
+                break
+            start, audio = item
+            try:
+                self._transcribe(start, audio)
+            except Exception as e:
+                self.on_status(f"Error transkripsi: {e}")
+
+    def _transcribe(self, offset: float, audio: np.ndarray) -> None:
+        t0 = time.perf_counter()
+        segs, info = self.model.transcribe(
+            audio,
+            language=self.language or (self.detected_language or None),
+            beam_size=int(self.cfg.get("beam_size", 5)),
+            initial_prompt=self._prompt() or None,
+            hotwords=", ".join(self.glossary) or None,
+            vad_filter=True,
+            vad_parameters={"min_silence_duration_ms": 400},
+            condition_on_previous_text=False,
+            repetition_penalty=1.1,
+            word_timestamps=True,
+        )
+        for s in segs:
+            text = _collapse_repeats(s.text.strip())
+            if not text:
+                continue
+            conf = float(np.exp(max(s.avg_logprob, -5)))
+            low = [w.word.strip() for w in (s.words or []) if w.probability < 0.45]
+            seg = Segment(id=len(self.segments), start=round(offset + s.start, 2),
+                          end=round(offset + s.end, 2), text=text,
+                          confidence=round(conf, 3), language=info.language, words_low=low)
+            self.segments.append(seg)
+            self.on_segment(seg)
+        # kunci bahasa setelah deteksi yang yakin, agar tidak "loncat" bahasa
+        if not self.language and not self.detected_language and info.language_probability > 0.8:
+            self.detected_language = info.language
+        rtf = (time.perf_counter() - t0) / max(len(audio) / ASR_SR, 0.1)
+        self.on_status(f"Transkripsi berjalan ({self.model_name}/{self.device}, RTF {rtf:.2f}, antrean {self.q.qsize()})")

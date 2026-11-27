@@ -1,0 +1,10 @@
+numpy
+flask
+sounddevice
+pycaw
+psutil
+anthropic
+faster-whisper
+# Akselerasi GPU NVIDIA (opsional, untuk faster-whisper/ctranslate2 di CUDA 12)
+nvidia-cublas-cu12
+nvidia-cudnn-cu12==9.*

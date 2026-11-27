@@ -1,0 +1,331 @@
+"""Integrasi Claude: deteksi konteks live, koreksi transkrip berbasis konteks, dan ringkasan.
+
+Kredensial dibaca otomatis oleh SDK: ANTHROPIC_API_KEY (env / file .env) atau profil `ant auth login`.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Callable, Iterable
+
+import anthropic
+
+FALLBACK_BETA = "server-side-fallback-2026-07-01"
+
+CONTEXT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "topic": {"type": "string", "description": "Topik utama yang sedang dibicarakan, 3-10 kata"},
+        "domain": {"type": "string", "description": "Bidang/domain (mis. rapat proyek, kuliah fisika, podcast teknologi)"},
+        "language": {"type": "string", "description": "Bahasa utama percakapan (kode ISO, mis. id, en)"},
+        "setting": {"type": "string", "description": "Jenis acara: rapat, wawancara, presentasi, video, panggilan, dsb."},
+        "summary_so_far": {"type": "string", "description": "1-2 kalimat ringkasan isi sejauh ini"},
+        "glossary": {"type": "array", "items": {"type": "string"},
+                     "description": "Istilah teknis, nama orang/organisasi/produk, akronim yang muncul atau sangat mungkin muncul, dengan ejaan yang benar"},
+        "speakers": {"type": "array", "items": {"type": "string"}, "description": "Nama/peran pembicara yang terdeteksi"},
+        "suspected_mishearings": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"heard": {"type": "string"}, "meant": {"type": "string"}},
+                "required": ["heard", "meant"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["topic", "domain", "language", "setting", "summary_so_far", "glossary", "speakers", "suspected_mishearings"],
+    "additionalProperties": False,
+}
+
+CORRECTION_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "corrections": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "segment_id": {"type": "integer"},
+                    "original": {"type": "string", "description": "Potongan teks persis seperti di transkrip"},
+                    "corrected": {"type": "string"},
+                    "reason": {"type": "string"},
+                },
+                "required": ["segment_id", "original", "corrected", "reason"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["corrections"],
+    "additionalProperties": False,
+}
+
+
+class LLMUnavailable(RuntimeError):
+    pass
+
+
+def has_credentials() -> bool:
+    """API key / auth token di env, atau profil `ant auth login`.
+
+    Folder profil: $ANTHROPIC_CONFIG_DIR, lalu %APPDATA%\\Anthropic (Windows) / ~/.config/anthropic.
+    """
+    import os
+    from pathlib import Path
+
+    if os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"):
+        return True
+    dirs = []
+    if os.environ.get("ANTHROPIC_CONFIG_DIR"):
+        dirs.append(Path(os.environ["ANTHROPIC_CONFIG_DIR"]))
+    if os.environ.get("APPDATA"):
+        dirs.append(Path(os.environ["APPDATA"]) / "Anthropic")
+    dirs.append(Path.home() / ".config" / "anthropic")
+    return any((d / "credentials").is_dir() and any((d / "credentials").glob("*.json")) for d in dirs)
+
+
+class ClaudeEngine:
+    def __init__(self, cfg: dict):
+        self.cfg = cfg
+        from .config import llm_models
+        self.model_live, self.model_final = llm_models(cfg)
+        self.model = f"{self.model_live} / {self.model_final}"
+        self.use_fallback = bool(cfg.get("llm_server_fallback", True))
+        if not has_credentials():
+            raise LLMUnavailable("ANTHROPIC_API_KEY belum di-set (isi di file .env)")
+        try:
+            self.client = anthropic.Anthropic(max_retries=3)
+        except Exception as e:  # kredensial tidak ada
+            raise LLMUnavailable(str(e)) from e
+
+    # ------------------------------------------------------------------ helpers
+    def _kwargs(self, model: str, effort: str, schema: dict | None = None) -> dict:
+        output_config: dict = {"effort": effort}
+        if schema is not None:
+            output_config["format"] = {"type": "json_schema", "schema": schema}
+        kw: dict = {"model": model, "output_config": output_config}
+        if self.use_fallback:
+            kw["betas"] = [FALLBACK_BETA]
+            kw["fallbacks"] = "default"
+        return kw
+
+    @staticmethod
+    def _text(resp) -> str:
+        if resp.stop_reason == "refusal":
+            detail = getattr(resp, "stop_details", None)
+            raise RuntimeError(f"Permintaan ditolak model: {getattr(detail, 'category', '')}")
+        return "".join(b.text for b in resp.content if b.type == "text")
+
+    def _json_call(self, model: str, system: str, user: str, schema: dict, effort: str,
+                   max_tokens: int) -> dict:
+        with self.client.beta.messages.stream(
+            max_tokens=max_tokens,
+            system=system,
+            messages=[{"role": "user", "content": user}],
+            **self._kwargs(model, effort, schema),
+        ) as stream:
+            resp = stream.get_final_message()
+        return json.loads(self._text(resp))
+
+    # ------------------------------------------------------------------ 1. konteks live
+    def detect_context(self, transcript_tail: str, previous: dict | None, user_hint: str = "") -> dict:
+        system = (
+            "Kamu menganalisis transkrip audio otomatis (hasil speech-to-text) yang sedang berjalan. "
+            "Transkrip bisa mengandung salah dengar: kata yang bunyinya mirip tetapi tidak cocok dengan konteks. "
+            "Tugasmu: kenali topik, domain, dan istilah penting agar mesin transkripsi bisa diarahkan, "
+            "serta tandai kemungkinan salah dengar. Glosarium harus berisi ejaan yang BENAR dari istilah "
+            "yang relevan (nama orang, organisasi, produk, akronim, jargon), maksimal 30 item, yang paling penting dulu."
+        )
+        parts = []
+        if user_hint:
+            parts.append(f"<petunjuk_pengguna>{user_hint}</petunjuk_pengguna>")
+        if previous:
+            parts.append(f"<konteks_sebelumnya>{json.dumps(previous, ensure_ascii=False)}</konteks_sebelumnya>")
+        parts.append(f"<transkrip_terbaru>\n{transcript_tail}\n</transkrip_terbaru>")
+        parts.append("Perbarui konteks berdasarkan transkrip terbaru (pertahankan istilah lama yang masih relevan).")
+        return self._json_call(self.model_live, system, "\n\n".join(parts), CONTEXT_SCHEMA,
+                               effort="low", max_tokens=8000)
+
+    # ------------------------------------------------------------------ 2. koreksi
+    def correct(self, segments: list[dict], context: dict, user_hint: str = "",
+                batch_size: int = 150) -> list[dict]:
+        system = (
+            "Kamu adalah korektor transkrip speech-to-text. Perbaiki HANYA kesalahan salah dengar yang jelas "
+            "berdasarkan konteks percakapan: kata/istilah yang bunyinya mirip tetapi maknanya tidak cocok, "
+            "ejaan nama dan istilah sesuai glosarium, akronim. Jangan mengubah gaya bicara, jangan merapikan "
+            "tata bahasa, jangan menerjemahkan, jangan meringkas, jangan mengganti sapaan/gelar "
+            "(Mr., Mrs., Pak, Bu) yang terdengar jelas, dan jangan mengubah kata yang sudah benar. Segmen dengan confidence rendah atau "
+            "kata bertanda [?] patut dicurigai. Field `original` harus berupa potongan teks yang persis ada di segmen. "
+            "Jika tidak ada yang perlu dikoreksi, kembalikan daftar kosong."
+        )
+        out: list[dict] = []
+        for i in range(0, len(segments), batch_size):
+            batch = segments[i:i + batch_size]
+            lines = []
+            for s in batch:
+                flag = f" (confidence {s['confidence']:.2f})" if s["confidence"] < 0.6 else ""
+                low = f"  [?]: {', '.join(s['words_low'][:6])}" if s.get("words_low") else ""
+                lines.append(f"[{s['id']}]{flag} {s['text']}{low}")
+            user = (
+                (f"<petunjuk_pengguna>{user_hint}</petunjuk_pengguna>\n\n" if user_hint else "")
+                + f"<konteks>{json.dumps(context, ensure_ascii=False)}</konteks>\n\n"
+                + "<transkrip>\n" + "\n".join(lines) + "\n</transkrip>"
+            )
+            res = self._json_call(self.model_final, system, user, CORRECTION_SCHEMA,
+                                  effort="medium", max_tokens=16000)
+            out.extend(res.get("corrections", []))
+        return out
+
+    # ------------------------------------------------------------------ 3. ringkasan (streaming)
+    def summarize(self, transcript: str, context: dict, user_hint: str, language: str,
+                  on_delta: Callable[[str], None]) -> str:
+        system = (
+            f"Kamu membuat notulen/ringkasan dari transkrip audio. Tulis dalam Bahasa {language}, format Markdown. "
+            "Gunakan struktur berikut (hilangkan bagian yang memang tidak ada isinya):\n"
+            "# <judul singkat>\n"
+            "**Konteks:** jenis acara, topik, peserta/pembicara bila diketahui.\n"
+            "## Ringkasan\nSatu-dua paragraf.\n"
+            "## Poin Penting\nBullet, urut sesuai alur pembicaraan, sertakan angka/fakta penting.\n"
+            "## Keputusan\n## Tindak Lanjut\nTabel: | Tugas | PIC | Tenggat |\n"
+            "## Pertanyaan Terbuka\n## Glosarium\nIstilah penting beserta penjelasan singkat.\n"
+            "Rujuk timestamp [mm:ss] untuk poin yang penting. Jangan mengarang informasi yang tidak ada di transkrip."
+        )
+        user = (
+            (f"<petunjuk_pengguna>{user_hint}</petunjuk_pengguna>\n\n" if user_hint else "")
+            + f"<konteks_terdeteksi>{json.dumps(context, ensure_ascii=False)}</konteks_terdeteksi>\n\n"
+            + f"<transkrip>\n{transcript}\n</transkrip>"
+        )
+        return self._stream_text(self.model_final, system, user, on_delta)
+
+    def _stream_text(self, model: str, system: str, user: str, on_delta: Callable[[str], None]) -> str:
+        parts: list[str] = []
+        with self.client.beta.messages.stream(
+            max_tokens=32000,
+            system=system,
+            messages=[{"role": "user", "content": user}],
+            **self._kwargs(model, "medium"),
+        ) as stream:
+            for text in stream.text_stream:
+                parts.append(text)
+                on_delta(text)
+            resp = stream.get_final_message()
+        if resp.stop_reason == "refusal":
+            raise RuntimeError("Ringkasan ditolak model.")
+        return "".join(parts)
+
+
+class OllamaEngine(ClaudeEngine):
+    """Mode offline: prompt & skema sama, tetapi dijalankan model lokal lewat Ollama (localhost:11434).
+
+    model_live kosong = deteksi konteks live dimatikan (hemat VRAM saat Whisper berjalan);
+    konteks tetap dideteksi sekali setelah rekaman selesai memakai model_final.
+    """
+
+    def __init__(self, cfg: dict):
+        self.cfg = cfg
+        self.url = cfg.get("ollama_url", "http://127.0.0.1:11434").rstrip("/")
+        self.model_final = cfg.get("ollama_model") or ""
+        self.model_live = cfg.get("ollama_model_live") or ""
+        self.model = f"ollama: {self.model_live or '-'} / {self.model_final}"
+        if not self.model_final:
+            raise LLMUnavailable("ollama_model belum di-set di config.json")
+        try:
+            tags = self._post("/api/tags", None, timeout=5)
+        except Exception as e:
+            raise LLMUnavailable(f"Ollama tidak berjalan di {self.url} ({e})") from e
+        names = {m.get("name", "") for m in tags.get("models", [])}
+        for m in filter(None, {self.model_final, self.model_live}):
+            if m not in names and f"{m}:latest" not in names:
+                raise LLMUnavailable(f"Model '{m}' belum diunduh. Jalankan: ollama pull {m}")
+
+    def _post(self, path: str, body: dict | None, timeout: float = 600, stream: bool = False):
+        import urllib.request
+
+        req = urllib.request.Request(
+            self.url + path,
+            data=None if body is None else json.dumps(body).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="GET" if body is None else "POST",
+        )
+        resp = urllib.request.urlopen(req, timeout=timeout)
+        if stream:
+            return resp
+        with resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    @staticmethod
+    def _options(system: str, user: str) -> dict:
+        # Konteks secukupnya: ~3 karakter per token + ruang jawaban, dibatasi 32k agar muat di RAM/VRAM.
+        need = (len(system) + len(user)) // 3 + 4096
+        return {"temperature": 0.2, "num_ctx": int(min(32768, max(8192, need)))}
+
+    def _json_call(self, model: str, system: str, user: str, schema: dict, effort: str,
+                   max_tokens: int) -> dict:
+        if not model:  # konteks live dimatikan di mode offline
+            model = self.model_final
+        res = self._post("/api/chat", {
+            "model": model,
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+            "format": schema,
+            "stream": False,
+            "think": False,
+            "options": self._options(system, user),
+        })
+        return json.loads(res["message"]["content"])
+
+    def _stream_text(self, model: str, system: str, user: str, on_delta: Callable[[str], None]) -> str:
+        parts: list[str] = []
+        with self._post("/api/chat", {
+            "model": model,
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+            "stream": True,
+            "think": False,
+            "options": self._options(system, user),
+        }, stream=True) as resp:
+            for line in resp:
+                if not line.strip():
+                    continue
+                chunk = json.loads(line)
+                if chunk.get("error"):
+                    raise RuntimeError(chunk["error"])
+                text = chunk.get("message", {}).get("content", "")
+                if text:
+                    parts.append(text)
+                    on_delta(text)
+                if chunk.get("done"):
+                    break
+        return "".join(parts)
+
+    def correct(self, segments, context, user_hint="", batch_size=60):
+        # Batch lebih kecil: model lokal lebih teliti dengan masukan pendek.
+        # Model lokal cenderung "menerjemahkan" atau mengganti istilah yang sudah benar
+        # (mis. "outage data" -> "data downtime"). Salah dengar asli bunyinya mirip, jadi
+        # koreksi yang ejaannya jauh berbeda dari aslinya dibuang.
+        from difflib import SequenceMatcher
+
+        out = []
+        for c in super().correct(segments, context, user_hint, batch_size):
+            a, b = c.get("original", "").lower(), c.get("corrected", "").lower()
+            if a and b and SequenceMatcher(None, a, b).ratio() >= 0.6:
+                out.append(c)
+        return out
+
+
+def make_engine(cfg: dict) -> ClaudeEngine:
+    if cfg.get("llm_preset") == "offline":
+        return OllamaEngine(cfg)
+    return ClaudeEngine(cfg)
+
+
+def apply_corrections(segments: Iterable[dict], corrections: list[dict]) -> list[dict]:
+    """Terapkan koreksi ke salinan segmen; simpan teks asli di 'text', hasil di 'corrected'."""
+    by_id = {s["id"]: dict(s) for s in segments}
+    applied = []
+    for c in corrections:
+        seg = by_id.get(c.get("segment_id"))
+        if not seg or not c.get("original"):
+            continue
+        current = seg.get("corrected") or seg["text"]
+        if c["original"] in current and c["original"] != c["corrected"]:
+            seg["corrected"] = current.replace(c["original"], c["corrected"], 1)
+            applied.append(c)
+    return [by_id[k] for k in sorted(by_id)], applied

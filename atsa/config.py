@@ -1,0 +1,78 @@
+"""Konfigurasi aplikasi. Nilai default bisa ditimpa lewat config.json di root project."""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+BIN_DIR = ROOT / "bin"
+WEB_DIR = ROOT / "web"
+RECORDINGS_DIR = ROOT / "recordings"
+CONFIG_FILE = ROOT / "config.json"
+ENV_FILE = ROOT / ".env"
+
+DEFAULTS = {
+    # Server UI lokal
+    "host": "127.0.0.1",
+    "port": 8765,
+    # Transkripsi (faster-whisper, berjalan lokal)
+    "whisper_model": "auto",       # auto | tiny | base | small | medium | large-v3 | large-v3-turbo
+    "whisper_device": "auto",      # auto | cuda | cpu
+    "language": "auto",            # auto | id | en | ...
+    "beam_size": 5,
+    # LLM (Claude) untuk deteksi konteks, koreksi, dan ringkasan
+    # Preset biaya: hemat | standar | terbaik (lihat LLM_PRESETS) | offline (Ollama). Isi llm_model_live /
+    # llm_model_final untuk menimpa model per tahap secara manual.
+    "llm_preset": "standar",
+    "llm_model_live": "",          # deteksi konteks (live tiap interval + final)
+    "llm_model_final": "",         # koreksi salah dengar + ringkasan
+    "llm_server_fallback": True,   # fallback server-side bila request ditolak classifier
+    "context_interval_sec": 90,    # seberapa sering konteks live diperbarui
+    "summary_language": "Indonesia",
+    # Mode offline (llm_preset = "offline"): model lokal lewat Ollama
+    "ollama_url": "http://127.0.0.1:11434",
+    "ollama_model": "qwen3:8b",    # koreksi + ringkasan + konteks final (unduh: ollama pull qwen3:8b)
+    "ollama_model_live": "",       # kosong = konteks live dimatikan (hemat VRAM saat merekam)
+}
+
+# (model konteks live, model koreksi + ringkasan). Harga per juta token input/output:
+# Haiku 5.5 $0.10/$0.50, Sonnet 5.5 $2/$10, Opus 5.5 $4/$20.
+LLM_PRESETS = {
+    "hemat": ("claude-haiku-5-5", "claude-haiku-5-5"),
+    "standar": ("claude-haiku-5-5", "claude-sonnet-5-5"),
+    "terbaik": ("claude-sonnet-5-5", "claude-opus-5-5"),
+}
+
+
+def llm_models(cfg: dict) -> tuple[str, str]:
+    live, final = LLM_PRESETS.get(cfg.get("llm_preset") or "standar", LLM_PRESETS["standar"])
+    return cfg.get("llm_model_live") or live, cfg.get("llm_model_final") or final
+
+
+def load_env_file() -> None:
+    """Muat KEY=VALUE dari .env (jika ada) tanpa menimpa env var yang sudah di-set."""
+    if not ENV_FILE.exists():
+        return
+    for line in ENV_FILE.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+def load_config() -> dict:
+    cfg = dict(DEFAULTS)
+    if CONFIG_FILE.exists():
+        try:
+            cfg.update(json.loads(CONFIG_FILE.read_text(encoding="utf-8")))
+        except json.JSONDecodeError as e:
+            print(f"[config] config.json tidak valid, memakai default: {e}")
+    return cfg
+
+
+def save_config(cfg: dict) -> None:
+    data = {k: v for k, v in cfg.items() if k in DEFAULTS}
+    CONFIG_FILE.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")

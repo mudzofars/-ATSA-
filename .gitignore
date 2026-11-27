@@ -1,0 +1,19 @@
+# Rahasia & data pribadi
+.env
+config.json
+recordings/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Hasil build helper C# (build ulang dengan build_helper.bat)
+bin/
+native/ProcLoopback/bin/
+native/ProcLoopback/obj/
+
+# Lokal / editor
+.claude/
+*.log
+Thumbs.db
