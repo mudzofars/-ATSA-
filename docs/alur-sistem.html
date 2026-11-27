@@ -103,13 +103,28 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 .arch td,.arch th{border-bottom:1px solid var(--line);padding:7px 8px;text-align:left;vertical-align:top}
 .arch th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.6px}
 .arch code{background:var(--accent-soft);padding:1px 6px;border-radius:5px;font-size:13px}
+/* ---- mode video vertikal 1080x1920 (?video=1), dipakai untuk membuat MP4 */
+html.video,html.video body{width:1080px;height:1920px;overflow:hidden}
+html.video body{background:radial-gradient(900px 700px at 50% 0%,#18203a 0%,var(--bg) 65%)}
+html.video .wrap{zoom:1.5;width:720px;height:1280px;max-width:none;padding:34px 18px 22px;display:flex;flex-direction:column}
+html.video *{animation:none!important;transition:none!important}
+html.video .lede.long,html.video .arch,html.video .controls button,html.video #stepNo{display:none}
+html.video h1{font-size:30px}
+html.video .diagram{padding:4px 2px 0}
+html.video .controls{padding:8px 12px}
+html.video .grid{grid-template-columns:1fr;grid-template-rows:auto 1fr;flex:1;min-height:0;margin-top:12px;gap:12px}
+html.video .explain{padding:14px 18px}
+html.video .explain p,html.video .explain li{font-size:14.5px}
+html.video .demo{min-height:0}
+html.video .foot{display:block}
+.foot{display:none;text-align:center;color:var(--muted);font-size:13px;margin-top:12px}
 </style>
 </head>
 <body>
 <div class="wrap">
   <h1>Alur Sistem ATSA</h1>
   <p class="lede" style="margin-top:-6px"><b>A</b>udio · <b>T</b>ext · <b>S</b>ummary · <b>A</b>nalysis — by mudzofars</p>
-  <p class="lede">Dari memilih sumber audio, merekam, transkripsi live, deteksi konteks oleh AI, sampai menjadi file audio, transkrip yang sudah dikoreksi, dan ringkasan. Tekan <b>Putar</b> atau klik tiap tahap.</p>
+  <p class="lede long">Dari memilih sumber audio, merekam, transkripsi live, deteksi konteks oleh AI, sampai menjadi file audio, transkrip yang sudah dikoreksi, dan ringkasan. Tekan <b>Putar</b> atau klik tiap tahap.</p>
 
   <div class="panel diagram">
     <svg viewBox="0 0 1100 520" role="img" aria-label="Diagram alur ATSA">
@@ -196,23 +211,26 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
     <table>
       <tr><th>Komponen</th><th>Teknologi</th><th>Peran</th></tr>
       <tr><td>Capture per-aplikasi</td><td><code>ProcLoopback.exe</code> (C#, WASAPI Process Loopback)</td><td>Merekam audio satu proses beserta child-nya (mis. semua proses Chrome/Zoom), atau seluruh sistem kecuali ATSA sendiri.</td></tr>
-      <tr><td>Mikrofon</td><td><code>sounddevice</code> (WASAPI)</td><td>Suara Anda sendiri, bisa digabung dengan audio aplikasi (cocok untuk meeting).</td></tr>
+      <tr><td>Mikrofon</td><td><code>sounddevice</code> (WASAPI)</td><td>Suara Anda sendiri, bisa digabung dengan audio aplikasi. Untuk kuliah satu arah cukup audio aplikasinya saja.</td></tr>
       <tr><td>Mixer</td><td>NumPy, jitter buffer 200 ms</td><td>Menyelaraskan semua sumber, atur volume/mute, simpan WAV 48 kHz stereo, kirim 16 kHz mono ke ASR.</td></tr>
       <tr><td>Transkripsi</td><td><code>faster-whisper</code> (large-v3-turbo di GPU, small di CPU)</td><td>Segmenter memotong di jeda bicara; prompt &amp; hotwords diisi glosarium dari konteks.</td></tr>
-      <tr><td>Deteksi konteks</td><td>Claude (<code>claude-opus-5-5</code>, structured output)</td><td>Tiap ±45 detik: topik, domain, bahasa, pembicara, glosarium, dugaan salah dengar → umpan balik ke Whisper.</td></tr>
-      <tr><td>Koreksi &amp; ringkasan</td><td>Claude</td><td>Setelah Stop: koreksi salah dengar berdasarkan konteks penuh, lalu notulen Markdown (poin, keputusan, tindak lanjut).</td></tr>
+      <tr><td>Deteksi konteks</td><td>Claude (Haiku/Sonnet/Opus sesuai preset), atau Claude Code (langganan) / Ollama (offline)</td><td>Tiap ±90 detik: topik, domain, bahasa, pembicara, glosarium, dugaan salah dengar → umpan balik ke Whisper.</td></tr>
+      <tr><td>Koreksi &amp; ringkasan</td><td>Claude</td><td>Setelah Stop: koreksi salah dengar berdasarkan konteks penuh, lalu ringkasan Markdown: catatan kuliah atau notulen rapat.</td></tr>
       <tr><td>UI</td><td>Flask + Server-Sent Events</td><td>Antarmuka web lokal di <code>http://127.0.0.1:8765</code> dengan meter level, transkrip live, panel konteks, riwayat.</td></tr>
     </table>
   </div>
+  <div class="foot">github.com/mudzofars · ATSA</div>
 </div>
 
 <script>
 const $ = s => document.querySelector(s);
+const VIDEO = new URLSearchParams(location.search).has("video");
+if (VIDEO) { document.documentElement.classList.add("video"); document.documentElement.dataset.theme = "dark"; }
 const STEPS = [
   { key:"Tahap 1", title:"Pilih sumber audio", nodes:["n-src"], edges:[],
     html:`<p>Seperti OBS, Anda memilih <b>dari mana</b> audio diambil. Daftar aplikasi dibaca dari sesi audio Windows, dan yang sedang memutar suara ditandai.</p>
       <ul><li><b>Aplikasi tertentu</b> — Zoom, Teams, Chrome, Spotify, dll.</li><li><b>Seluruh sistem</b> — semua aplikasi sekaligus.</li><li><b>Mikrofon</b> — bisa digabung dengan aplikasi.</li></ul>
-      <p>Opsional: isi <b>petunjuk konteks</b> (topik, nama peserta, istilah) agar AI lebih cepat paham.</p>`, demo:"sources" },
+      <p>Opsional: isi <b>petunjuk konteks</b> (mata kuliah, nama dosen, istilah) agar AI lebih cepat paham.</p>`, demo:"sources" },
   { key:"Tahap 2", title:"Capture per-aplikasi", nodes:["n-src","n-cap"], edges:["e-src-cap"],
     html:`<p>Helper native <code>ProcLoopback.exe</code> memakai <b>WASAPI Process Loopback</b> (Windows 10 2004+ / 11). Audio diambil <i>digital</i> langsung dari aplikasi, bukan lewat speaker, jadi bersih dari noise ruangan.</p>
       <ul><li>Mode <code>include</code>: hanya proses target + child-nya.</li><li>Mode <code>exclude</code>: semua audio sistem kecuali ATSA.</li><li>Format: PCM 48 kHz stereo → dialirkan ke Python.</li></ul>`, demo:"wave" },
@@ -223,26 +241,28 @@ const STEPS = [
     html:`<p>Segmenter berbasis energi memotong audio di <b>jeda bicara</b> (2,5–18 detik), lalu <code>faster-whisper</code> mentranskripsi tiap potongan di GPU. Teks muncul di layar beberapa detik setelah diucapkan.</p>
       <p>Kata dengan <b>confidence rendah</b> diberi tanda kuning, karena kemungkinan salah dengar.</p>`, demo:"live" },
   { key:"Tahap 5", title:"Deteksi konteks otomatis", nodes:["n-live","n-ctx","n-asr"], edges:["e-live-ctx","e-ctx-asr"], llm:true,
-    html:`<p>Tiap ±45 detik, transkrip terbaru dikirim ke <b>Claude</b> yang mengembalikan JSON terstruktur: topik, domain, bahasa, pembicara, <b>glosarium</b> istilah, dan dugaan salah dengar.</p>
+    html:`<p>Tiap ±90 detik, transkrip terbaru dikirim ke <b>Claude</b> yang mengembalikan JSON terstruktur: topik, domain, bahasa, pembicara, <b>glosarium</b> istilah, dan dugaan salah dengar.</p>
       <p>Glosarium <b>diumpankan balik</b> ke Whisper (<code>initial_prompt</code> + <code>hotwords</code>), sehingga kalimat berikutnya mengeja istilah dengan benar. Inilah yang mencegah “salah dengar”.</p>`, demo:"context" },
   { key:"Tahap 6", title:"Stop → koreksi berbasis konteks", nodes:["n-live","n-cor","n-ctx"], edges:["e-live-cor","e-ctx-cor"], llm:true,
     html:`<p>Saat Anda menekan <b>Stop</b>, sisa antrean ditranskripsi, lalu Claude membaca <b>seluruh</b> transkrip beserta konteks final dan mengusulkan koreksi per segmen.</p>
       <ul><li>Hanya salah dengar yang jelas: istilah, nama, akronim.</li><li>Gaya bicara tidak diubah.</li><li>Teks asli tetap disimpan (<code>transcript_raw.json</code>, <code>corrections.json</code>).</li></ul>`, demo:"correct" },
-  { key:"Tahap 7", title:"Ringkasan / notulen", nodes:["n-cor","n-sum"], edges:["e-cor-sum"], llm:true,
-    html:`<p>Transkrip yang sudah dikoreksi diringkas menjadi notulen Markdown yang <b>di-stream</b> langsung ke layar:</p>
-      <ul><li>Ringkasan &amp; konteks acara</li><li>Poin penting dengan timestamp</li><li>Keputusan, tindak lanjut (tugas · PIC · tenggat)</li><li>Pertanyaan terbuka &amp; glosarium</li></ul>`, demo:"summary" },
+  { key:"Tahap 7", title:"Ringkasan otomatis", nodes:["n-cor","n-sum"], edges:["e-cor-sum"], llm:true,
+    html:`<p>Transkrip yang sudah dikoreksi diringkas menjadi catatan Markdown yang <b>di-stream</b> langsung ke layar:</p>
+      <ul><li>Ringkasan &amp; konteks (mata kuliah, dosen)</li><li>Poin penting dengan timestamp</li><li>Tindak lanjut / bahan belajar</li><li>Pertanyaan terbuka &amp; glosarium istilah</li></ul>`, demo:"summary" },
   { key:"Tahap 8", title:"Semua hasil tersimpan", nodes:["n-wav","n-out","n-sum"], edges:["e-wav-out"], out:true,
     html:`<p>Setiap sesi punya folder sendiri di <code>recordings/</code>. Semua bisa dibuka lagi dari panel <b>Riwayat</b> di aplikasi.</p>
-      <ul><li><code>audio.wav</code> — rekaman asli</li><li><code>transcript.txt / .srt / .json</code> — transkrip (SRT siap untuk subtitle)</li><li><code>context.json</code>, <code>corrections.json</code></li><li><code>summary.md</code> — notulen</li></ul>`, demo:"files" },
+      <ul><li><code>audio.wav</code> — rekaman asli</li><li><code>transcript.txt / .srt / .json</code> — transkrip (SRT siap untuk subtitle)</li><li><code>context.json</code>, <code>corrections.json</code></li><li><code>summary.md</code> — ringkasan / catatan kuliah</li></ul>`, demo:"files" },
 ];
 
+// SPEED < 1 = lebih cepat: semua jeda animasi demo dikali SPEED.
+const SPEED = 0.55, STEP_MS = 4500;
 let cur = 0, playing = false, timers = [], raf = 0;
 const stepsEl = $("#steps");
 STEPS.forEach((s,i)=>{ const b=document.createElement("i"); b.title=s.title; b.onclick=()=>{stopPlay(); go(i);}; stepsEl.appendChild(b); });
 
 function clearTimers(){ timers.forEach(clearTimeout); timers.forEach(clearInterval); timers = []; cancelAnimationFrame(raf); }
-const later = (fn, ms) => timers.push(setTimeout(fn, ms));
-const every = (fn, ms) => timers.push(setInterval(fn, ms));
+const later = (fn, ms) => timers.push(setTimeout(fn, ms * SPEED));
+const every = (fn, ms) => timers.push(setInterval(fn, ms * SPEED));
 
 function go(i){
   clearTimers();
@@ -255,7 +275,7 @@ function go(i){
   $("#explain").innerHTML = `<div class="k">${s.key}</div><h2>${s.title}</h2>${s.html}`;
   animateParticles(s);
   DEMOS[s.demo]();
-  if (playing) later(()=>go(cur+1), 7000);
+  if (playing) timers.push(setTimeout(()=>go(cur+1), STEP_MS));
 }
 
 // partikel mengalir di sepanjang edge yang aktif
@@ -275,7 +295,7 @@ function animateParticles(s){
   if (reduce){ items.forEach(it=>{ const p=it.path.getPointAtLength(it.len*0.5); it.c.setAttribute("cx",p.x); it.c.setAttribute("cy",p.y); }); return; }
   const t0 = performance.now();
   const tick = now => {
-    const t = (now - t0) / 1600;
+    const t = (now - t0) / 900;
     items.forEach(it => { const f = (t + it.off) % 1; const p = it.path.getPointAtLength(it.len * f);
       it.c.setAttribute("cx", p.x); it.c.setAttribute("cy", p.y); it.c.setAttribute("opacity", Math.sin(f*Math.PI).toFixed(2)); });
     raf = requestAnimationFrame(tick);
@@ -290,45 +310,44 @@ let clockSec = 0;
 const runClock = () => { clockSec = 0; $("#clock").textContent = "00:00"; every(()=>{ clockSec++; $("#clock").textContent = "00:" + String(clockSec).padStart(2,"0"); }, 1000); };
 
 const LINES = [
-  ["00:03","Oke, kita mulai rapat evaluasi kinerja triwulan tiga."],
-  ["00:09",'Pertama soal realisasi <span class="bad">ar kap</span> unit pembangkit Muara Karang.'],
-  ["00:16",'Angka <span class="bad">ekuivalen availability faktor</span> kita masih di bawah target.'],
-  ["00:24","Pak Budi, tolong siapkan data gangguan bulan September ya."],
+  ["00:03","Baik, hari ini kita masuk ke materi peningkatan mutu batubara."],
+  ["00:09",'Kemampuan giling batubara diukur dengan <span class="bad">indeks hard grove</span>.'],
+  ["00:16",'Batubara peringkat rendah seperti <span class="bad">lig night</span> kadar airnya tinggi.'],
+  ["00:24","Karena itu perlu pengeringan dulu sebelum dibakar di boiler."],
 ];
 const LINES_AFTER = [
-  ["00:31","Untuk RKAP 2027 kita perlu revisi target EAF jadi 88 persen."],
-  ["00:38","Lalu derating di PLTGU Muara Karang blok dua harus diselesaikan."],
+  ["00:31","Untuk kokas metalurgi, nilai CSN minimal harus tujuh."],
+  ["00:38","Alternatif lainnya gasifikasi, menghasilkan syngas untuk industri kimia."],
 ];
 
 const DEMOS = {
   sources(){
     setBar("pilih sumber", false); $("#clock").textContent="00:00";
-    demo.innerHTML = [["Seluruh audio sistem",""],["Zoom — Rapat Evaluasi TW3","memutar"],["Chrome — YouTube",""],["Mikrofon (Realtek)",""]]
+    demo.innerHTML = [["Seluruh audio sistem",""],["Zoom — Kuliah Teknologi Pemrosesan Batubara","memutar"],["Spotify",""],["Mikrofon (Realtek)",""]]
       .map(([n,t],i)=>`<div class="src" id="s${i}"><span class="box">✓</span>${n}<span class="tag">${t}</span></div>`).join("")
       + `<div style="margin-top:10px;color:var(--muted);font-size:13px">Petunjuk konteks:</div><div id="hintTxt" class="caret" style="font-size:13.5px"></div>`;
-    later(()=>$("#s1").classList.add("sel"), 900);
-    later(()=>$("#s3").classList.add("sel"), 1800);
-    const hint = "Rapat evaluasi kinerja pembangkit, peserta: Pak Budi, Bu Sari";
-    let k = 0; later(()=>every(()=>{ $("#hintTxt").textContent = hint.slice(0, ++k); }, 45), 2400);
+    later(()=>$("#s1").classList.add("sel"), 700);
+    const hint = "Kuliah Teknologi Pemrosesan Batubara, dosen satu arah. Istilah: HGI, lignit, kokas";
+    let k = 0; later(()=>every(()=>{ $("#hintTxt").textContent = hint.slice(0, ++k); }, 28), 1300);
   },
   wave(){
     setBar("merekam", true); runClock();
     demo.innerHTML = `<div style="font-size:13px;color:var(--muted)">Zoom.exe (PID 14820, + 3 child) → ProcLoopback include</div>
       <div class="wave" id="wave">${"<i></i>".repeat(48)}</div>
-      <div style="font-size:13px;color:var(--muted)">Mikrofon → sounddevice WASAPI</div><div class="wave" id="wave2">${"<i></i>".repeat(48)}</div>`;
+      <div style="font-size:13px;color:var(--muted)">Suara dosen saja (kuliah satu arah) · mikrofon tidak dipakai</div><div class="wave" id="wave2">${"<i></i>".repeat(48)}</div>`;
     const bars = [...document.querySelectorAll("#wave i")], bars2 = [...document.querySelectorAll("#wave2 i")];
     let ph = 0;
     every(()=>{ ph += .35;
       bars.forEach((b,i)=>b.style.height = (8 + Math.abs(Math.sin(i*.45+ph)*Math.cos(i*.13+ph*.7))*50) + "px");
-      bars2.forEach((b,i)=>b.style.height = (4 + Math.abs(Math.sin(i*.8+ph*1.3))*(Math.sin(ph*.5)>0?18:4)) + "px");
+      bars2.forEach((b,i)=>b.style.height = "3px");
     }, 110);
   },
   meters(){
     setBar("merekam", true); runClock();
-    demo.innerHTML = `${["Zoom — Rapat","Mikrofon","MASTER"].map((n,i)=>`<div style="display:flex;align-items:center;gap:10px;margin:10px 0"><span style="width:120px;font-size:13px">${n}</span><div class="meter"><i id="m${i}"></i></div><span style="font-size:12px;color:var(--muted)">${i<2?"vol 100%":""}</span></div>`).join("")}
+    demo.innerHTML = `${["Zoom — Kuliah","Mikrofon (mati)","MASTER"].map((n,i)=>`<div style="display:flex;align-items:center;gap:10px;margin:10px 0"><span style="width:120px;font-size:13px">${n}</span><div class="meter"><i id="m${i}"></i></div><span style="font-size:12px;color:var(--muted)">${i===0?"vol 100%":i===1?"mute":""}</span></div>`).join("")}
       <div class="file" style="margin-top:14px"><b>💾 audio.wav</b><small id="wavsz">48 kHz · stereo · 0.0 MB</small></div>`;
     let mb = 0;
-    every(()=>{ const a=Math.random()*.7+.2, b=Math.random()*.3; $("#m0").style.width=a*100+"%"; $("#m1").style.width=b*100+"%"; $("#m2").style.width=Math.min(1,a+b*.6)*100+"%"; }, 120);
+    every(()=>{ const a=Math.random()*.7+.2, b=0; $("#m0").style.width=a*100+"%"; $("#m1").style.width=b*100+"%"; $("#m2").style.width=Math.min(1,a+b*.6)*100+"%"; }, 120);
     every(()=>{ mb += .19; $("#wavsz").textContent = `48 kHz · stereo · ${mb.toFixed(1)} MB`; }, 1000);
   },
   live(){
@@ -339,23 +358,23 @@ const DEMOS = {
   context(){
     setBar("konteks terdeteksi", true); runClock();
     demo.innerHTML = `<div class="ctx"><div class="lbl">Konteks (Claude)</div><div id="topic" style="font-weight:600;margin:4px 0">menganalisis…</div><div class="chips" id="gl"></div></div><div id="lines"></div>`;
-    later(()=>$("#topic").textContent = "Evaluasi kinerja pembangkit TW3 · rapat internal", 900);
-    ["RKAP","EAF (Equivalent Availability Factor)","PLTGU Muara Karang","derating","Pak Budi"].forEach((g,i)=>later(()=>$("#gl").insertAdjacentHTML("beforeend",`<span>${g}</span>`), 1300+i*350));
-    LINES_AFTER.forEach((l,i)=>later(()=>$("#lines").insertAdjacentHTML("beforeend",`<div class="line"><span class="t">${l[0]}</span><span>${l[1].replace(/(RKAP|EAF|derating|PLTGU)/g,'<span class="fix">$1</span>')}</span></div>`), 3400+i*1300));
+    later(()=>$("#topic").textContent = "Teknologi Pemrosesan Batubara · kuliah, satu pembicara (dosen)", 900);
+    ["HGI (Hardgrove Grindability Index)","lignit","kokas metalurgi","CSN (Crucible Swelling Number)","gasifikasi","syngas"].forEach((g,i)=>later(()=>$("#gl").insertAdjacentHTML("beforeend",`<span>${g}</span>`), 1300+i*350));
+    LINES_AFTER.forEach((l,i)=>later(()=>$("#lines").insertAdjacentHTML("beforeend",`<div class="line"><span class="t">${l[0]}</span><span>${l[1].replace(/(CSN|kokas metalurgi|gasifikasi|syngas)/g,'<span class="fix">$1</span>')}</span></div>`), 3400+i*1300));
   },
   correct(){
     setBar("memproses: koreksi", false); $("#clock").textContent="00:45";
     demo.innerHTML = `<div id="lines">${LINES.map(l=>`<div class="line"><span class="t">${l[0]}</span><span>${l[1]}</span></div>`).join("")}</div>
       <div id="why" style="margin-top:10px;font-size:13px;color:var(--muted)"></div>`;
     const ls = document.querySelectorAll("#lines .line span:last-child");
-    later(()=>{ ls[1].innerHTML = 'Pertama soal realisasi <span class="old">ar kap</span><span class="fix">RKAP</span> unit pembangkit Muara Karang.';
-      $("#why").innerHTML = "✔ “ar kap” → <b>RKAP</b>: konteks rapat kinerja pembangkit, akronim anggaran tahunan."; }, 1200);
-    later(()=>{ ls[2].innerHTML = 'Angka <span class="old">ekuivalen availability faktor</span><span class="fix">Equivalent Availability Factor (EAF)</span> kita masih di bawah target.';
-      $("#why").innerHTML += "<br>✔ istilah teknis dieja sesuai glosarium."; }, 2800);
+    later(()=>{ ls[1].innerHTML = 'Kemampuan giling batubara diukur dengan <span class="old">indeks hard grove</span><span class="fix">Hardgrove Grindability Index (HGI)</span>.';
+      $("#why").innerHTML = "✔ “indeks hard grove” → <b>HGI</b>: konteks kuliah pemrosesan batubara, uji kemampuan giling."; }, 1200);
+    later(()=>{ ls[2].innerHTML = 'Batubara peringkat rendah seperti <span class="old">lig night</span><span class="fix">lignit</span> kadar airnya tinggi.';
+      $("#why").innerHTML += "<br>✔ “lig night” → <b>lignit</b>: istilah dieja sesuai glosarium."; }, 2600);
   },
   summary(){
     setBar("memproses: ringkasan", false); $("#clock").textContent="00:45";
-    const md = `<div class="sum"><h4># Evaluasi Kinerja Pembangkit TW3</h4><b>Konteks:</b> rapat internal · Pak Budi, Bu Sari<h4>Poin Penting</h4><ul><li>EAF Muara Karang di bawah target [00:16]</li><li>Target EAF RKAP 2027 direvisi ke 88% [00:31]</li></ul><h4>Tindak Lanjut</h4><ul><li>Data gangguan September — <b>Pak Budi</b></li><li>Selesaikan derating PLTGU blok 2</li></ul></div>`;
+    const md = `<div class="sum"><h4># Peningkatan Mutu Batubara</h4><b>Konteks:</b> kuliah Teknologi Pemrosesan Batubara · dosen, satu arah<h4>Poin Penting</h4><ul><li>Kemampuan giling diukur dengan HGI [00:09]</li><li>Lignit berkadar air tinggi, perlu pengeringan sebelum dibakar [00:16]</li><li>Kokas metalurgi butuh CSN ≥ 7 [00:31]</li><li>Gasifikasi menghasilkan syngas untuk industri kimia [00:38]</li></ul><h4>Glosarium</h4><ul><li><b>HGI</b> — indeks kemampuan giling</li><li><b>CSN</b> — angka muai (swelling) batubara</li></ul></div>`;
     demo.innerHTML = `<div id="sumBox" class="caret"></div>`;
     // ketik bertahap per elemen
     const tmp = document.createElement("div"); tmp.innerHTML = md;
@@ -365,8 +384,8 @@ const DEMOS = {
   },
   files(){
     setBar("selesai", false); $("#clock").textContent="00:45";
-    const f = [["💾 audio.wav","rekaman asli"],["📄 transcript.txt","dengan timestamp"],["🎬 transcript.srt","subtitle"],["🧾 transcript.json","segmen + confidence"],["🧭 context.json","topik & glosarium"],["✏️ corrections.json","daftar koreksi"],["📝 summary.md","notulen"]];
-    demo.innerHTML = `<div style="font-size:13px;color:var(--muted);margin-bottom:8px">recordings/2026-11-23_093000_Rapat-Evaluasi-TW3/</div><div class="files" id="fl"></div>`;
+    const f = [["💾 audio.wav","rekaman asli"],["📄 transcript.txt","dengan timestamp"],["🎬 transcript.srt","subtitle"],["🧾 transcript.json","segmen + confidence"],["🧭 context.json","topik & glosarium"],["✏️ corrections.json","daftar koreksi"],["📝 summary.md","catatan kuliah"]];
+    demo.innerHTML = `<div style="font-size:13px;color:var(--muted);margin-bottom:8px">recordings/2026-11-28_080000_Kuliah-Pemrosesan-Batubara/</div><div class="files" id="fl"></div>`;
     f.forEach((x,i)=>later(()=>$("#fl").insertAdjacentHTML("beforeend",`<div class="file"><b>${x[0]}</b><small>${x[1]}</small></div>`), 250*i));
   },
 };
@@ -379,6 +398,7 @@ document.querySelectorAll(".node").forEach(n => n.style.cursor = "pointer");
 document.querySelectorAll(".node").forEach(n => n.addEventListener("click", () => {
   const i = STEPS.findIndex(s => s.nodes[s.nodes.length-1] === n.id || s.nodes.includes(n.id)); if (i>=0){ stopPlay(); go(i); }
 }));
+if (VIDEO) { playing = true; document.querySelector(".diagram svg").setAttribute("viewBox", "20 50 1062 468"); }
 go(0);
 </script>
 </body>
