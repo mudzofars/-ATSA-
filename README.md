@@ -109,7 +109,25 @@ installer/                 build.py + atsa.iss: membuat ATSA-setup.exe
 
 ## Etika \& privasi
 
-Minta izin semua peserta sebelum merekam percakapan. Rekaman, transkrip, dan ringkasan disimpan hanya di komputer Anda (folder `recordings/`, tidak ikut ke git). Di mode Claude, teks transkrip dikirim ke API Anthropic untuk diproses; audionya tidak. Di mode manual, transkrip hanya keluar saat Anda sendiri menempelkannya ke AI chat, dan berlaku kebijakan privasi layanan tersebut (akun gratis bisa dipakai untuk melatih model; matikan di pengaturan bila perlu). Di mode offline tidak ada data yang keluar dari komputer.
+### Penggunaan yang bertanggung jawab
+
+ATSA dibuat untuk membantu mencatat kuliah, rapat, dan webinar yang **Anda ikuti dan boleh Anda rekam**. ATSA tidak ditujukan untuk merekam orang lain secara diam-diam.
+
+* **Minta izin dulu.** Sebelum merekam, minta izin dosen, pembicara, atau semua peserta, dan ikuti aturan kampus, kantor, atau penyelenggara acara.
+* **Patuhi hukum yang berlaku.** Di Indonesia, antara lain UU ITE (larangan penyadapan) dan UU Pelindungan Data Pribadi (suara, nama, dan isi pembicaraan bisa termasuk data pribadi). Di negara lain, aturan persetujuan perekaman bisa berbeda.
+* **Jangan sebarkan tanpa izin.** Rekaman, transkrip, dan ringkasan berisi ucapan orang lain. Jangan unggah atau bagikan tanpa izin mereka. Materi kuliah dan webinar juga bisa dilindungi hak cipta.
+* **Tanggung jawab ada pada pengguna.** Pembuat ATSA tidak bertanggung jawab atas penyalahgunaan aplikasi ini. Sesuai [lisensi MIT](LICENSE), perangkat lunak ini diberikan "apa adanya" tanpa jaminan apa pun, termasuk atas ketepatan transkrip dan ringkasan AI. Periksa kembali hasilnya sebelum dipakai untuk keperluan penting.
+
+### Ke mana data Anda pergi
+
+Rekaman, transkrip, dan ringkasan disimpan hanya di komputer Anda (folder `recordings/`, tidak ikut ke git). Audio tidak pernah dikirim ke layanan AI mana pun, hanya teks transkrip:
+
+* **Claude API** (Hemat/Standar/Terbaik): teks dikirim ke API Anthropic.
+* **Claude Code** dan **Codex**: teks dikirim ke Anthropic atau OpenAI lewat akun langganan Anda, dan berlaku kebijakan privasi akun tersebut.
+* **Manual**: transkrip hanya keluar saat Anda sendiri menempelkannya ke AI chat. Akun gratis bisa dipakai untuk melatih model; matikan di pengaturan layanan bila perlu.
+* **Offline** (Ollama): tidak ada data yang keluar dari komputer.
+
+ATSA adalah proyek independen dan tidak berafiliasi dengan Anthropic, OpenAI, Google, atau Microsoft. Nama layanan tersebut hanya disebut sebagai layanan yang didukung.
 
 ## Lisensi
 
