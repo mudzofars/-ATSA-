@@ -60,7 +60,7 @@ Name: "{userdesktop}\ATSA"; Filename: "{app}\ATSA.bat"; WorkingDir: "{app}"; Ico
 Name: "{app}\recordings"; Flags: uninsneveruninstall
 
 [Run]
-Filename: "{app}\python\python.exe"; Parameters: "-m pip install --disable-pip-version-check --no-warn-script-location nvidia-cublas-cu12 ""nvidia-cudnn-cu12==9.*"""; WorkingDir: "{app}"; StatusMsg: "{cm:GpuStatus}"; Flags: runhidden waituntilterminated; Tasks: gpu
+Filename: "{app}\python\python.exe"; Parameters: "-m pip install --disable-pip-version-check --no-warn-script-location nvidia-cublas-cu12 ""nvidia-cudnn-cu12==9.*"""; WorkingDir: "{app}"; StatusMsg: "{cm:GpuStatus}"; Flags: runhidden waituntilterminated; Tasks: gpu; Check: not CudaInstalled
 Filename: "{app}\ATSA.bat"; WorkingDir: "{app}"; Description: "{cm:RunNow}"; Flags: postinstall nowait skipifsilent shellexec
 
 [UninstallDelete]
@@ -73,6 +73,13 @@ Type: filesandordirs; Name: "{app}\__pycache__"
 function HasNvidia: Boolean;
 begin
   Result := FileExists(ExpandConstant('{sys}\nvidia-smi.exe'));
+end;
+
+// Update: pustaka CUDA (±2 GB) dari instalasi sebelumnya tidak dihapus, jadi tidak perlu diunduh ulang.
+function CudaInstalled: Boolean;
+begin
+  Result := DirExists(ExpandConstant('{app}\python\Lib\site-packages\nvidia\cublas')) and
+            DirExists(ExpandConstant('{app}\python\Lib\site-packages\nvidia\cudnn'));
 end;
 
 procedure CurPageChanged(CurPageID: Integer);

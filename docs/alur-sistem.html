@@ -195,7 +195,7 @@ html.video .outro.show{display:flex}
         <text class="sub" x="885" y="215">per segmen</text></g>
       <g class="node llm" id="n-ctx"><rect x="740" y="60" width="100" height="70" rx="14"/>
         <text x="790" y="90">Konteks</text>
-        <text class="sub" x="790" y="110">Claude / Ollama</text></g>
+        <text class="sub sm" x="790" y="110">Claude·Codex·Ollama</text></g>
       <g class="node out" id="n-wav"><rect x="440" y="350" width="130" height="80" rx="14"/>
         <text class="ico" x="505" y="382">💾</text><text x="505" y="410">audio.wav</text></g>
       <g class="node llm" id="n-cor"><rect x="820" y="350" width="130" height="80" rx="14"/>
@@ -203,7 +203,7 @@ html.video .outro.show{display:flex}
         <text class="sub" x="885" y="405">salah dengar</text></g>
       <g class="node llm" id="n-sum"><rect x="960" y="350" width="110" height="80" rx="14"/>
         <text x="1015" y="385">Ringkasan</text>
-        <text class="sub" x="1015" y="405">Claude</text></g>
+        <text class="sub" x="1015" y="405">Claude · Codex</text></g>
       <g class="node ext" id="n-chat"><rect x="960" y="60" width="110" height="70" rx="14"/>
         <text x="1015" y="90">AI chat gratis</text>
         <text class="sub sm" x="1015" y="110">ChatGPT·Gemini·Claude</text></g>
@@ -213,7 +213,7 @@ html.video .outro.show{display:flex}
     </svg>
     <div class="legend">
       <span style="--c:var(--accent)">aliran audio / teks</span>
-      <span style="--c:var(--llm)">AI (Claude) — konteks, koreksi, ringkasan</span>
+      <span style="--c:var(--llm)">AI (Claude / Codex / Ollama) — konteks, koreksi, ringkasan</span>
       <span style="--c:var(--warn)">mode manual — tanpa API, kirim ke AI chat gratis</span>
       <span style="--c:var(--ok)">file hasil</span>
     </div>
@@ -242,8 +242,8 @@ html.video .outro.show{display:flex}
       <tr><td>Mikrofon</td><td><code>sounddevice</code> (WASAPI)</td><td>Suara Anda sendiri, bisa digabung dengan audio aplikasi. Untuk kuliah satu arah cukup audio aplikasinya saja.</td></tr>
       <tr><td>Mixer</td><td>NumPy, jitter buffer 200 ms</td><td>Menyelaraskan semua sumber, atur volume/mute, simpan WAV 48 kHz stereo, kirim 16 kHz mono ke ASR.</td></tr>
       <tr><td>Transkripsi</td><td><code>faster-whisper</code> (large-v3-turbo di GPU, small di CPU)</td><td>Segmenter memotong di jeda bicara; prompt &amp; hotwords diisi glosarium dari konteks.</td></tr>
-      <tr><td>Deteksi konteks</td><td>Claude (Haiku/Sonnet/Opus sesuai preset), atau Claude Code (langganan) / Ollama (offline)</td><td>Tiap ±90 detik: topik, domain, bahasa, pembicara, glosarium, dugaan salah dengar → umpan balik ke Whisper.</td></tr>
-      <tr><td>Koreksi &amp; ringkasan</td><td>Claude</td><td>Setelah Stop: koreksi salah dengar berdasarkan konteks penuh, lalu ringkasan Markdown: catatan kuliah atau notulen rapat.</td></tr>
+      <tr><td>Deteksi konteks</td><td>Claude API (Haiku/Sonnet/Opus sesuai preset), langganan tanpa API: Claude Code (Claude Pro) / Codex (ChatGPT Plus), atau Ollama (offline)</td><td>Tiap ±90 detik: topik, domain, bahasa, pembicara, glosarium, dugaan salah dengar → umpan balik ke Whisper.</td></tr>
+      <tr><td>Koreksi &amp; ringkasan</td><td>AI sesuai preset (sama dengan deteksi konteks)</td><td>Setelah Stop: koreksi salah dengar berdasarkan konteks penuh, lalu ringkasan Markdown: catatan kuliah atau notulen rapat. Bila AI gagal (mis. kuota habis), tombol <b>Proses ulang AI</b> mengulang dari transkrip tersimpan tanpa merekam lagi.</td></tr>
       <tr><td>Mode manual (tanpa API)</td><td>Clipboard + <code>prompt_ringkasan.txt</code></td><td>Tanpa API key: ATSA hanya merekam &amp; mentranskripsi lokal. Tombol ChatGPT / Gemini / Claude menyalin prompt + transkrip lalu membuka situsnya; jawaban ditempel balik dan disimpan sebagai <code>summary.md</code> / <code>summary_chat.md</code>.</td></tr>
       <tr><td>UI</td><td>Flask + Server-Sent Events</td><td>Antarmuka web lokal di <code>http://127.0.0.1:8765</code> dengan meter level, transkrip live, panel konteks, riwayat.</td></tr>
     </table>
@@ -255,7 +255,7 @@ html.video .outro.show{display:flex}
   <div class="acr"><b>A</b>udio · <b>T</b>ext · <b>S</b>ummary · <b>A</b>nalysis</div>
   <div class="warn"><h3>⚠ Etika &amp; privasi</h3>
     Minta izin dosen dan semua peserta sebelum merekam, serta ikuti aturan kampus/kantor.<br>
-    Rekaman, transkrip, dan ringkasan tersimpan lokal di laptop Anda. Ke AI (Claude API atau AI chat) hanya teks transkrip yang dikirim, bukan audionya.</div>
+    Rekaman, transkrip, dan ringkasan tersimpan lokal di laptop Anda. Ke AI (Claude, Codex, atau AI chat) hanya teks transkrip yang dikirim, bukan audionya.</div>
   <div class="gh">Kode sumber (gratis, lisensi MIT):<div>github.com/mudzofars/<br>-Audio-Text-Summary-Analysis-ATSA-</div></div>
   <div class="by">by <b style="color:var(--ink)">mudzofars</b></div>
 </div>
@@ -280,14 +280,14 @@ const STEPS = [
     html:`<p>Segmenter berbasis energi memotong audio di <b>jeda bicara</b> (2,5–18 detik), lalu <code>faster-whisper</code> mentranskripsi tiap potongan di GPU. Teks muncul di layar beberapa detik setelah diucapkan.</p>
       <p>Kata dengan <b>confidence rendah</b> diberi tanda kuning, karena kemungkinan salah dengar.</p>`, demo:"live" },
   { key:"Tahap 5", title:"Deteksi konteks otomatis", nodes:["n-live","n-ctx","n-asr"], edges:["e-live-ctx","e-ctx-asr"], llm:true,
-    html:`<p>Tiap ±90 detik, transkrip terbaru dikirim ke <b>Claude</b> yang mengembalikan JSON terstruktur: topik, domain, bahasa, pembicara, <b>glosarium</b> istilah, dan dugaan salah dengar.</p>
+    html:`<p>Tiap ±90 detik, transkrip terbaru dikirim ke <b>AI</b> (Claude, Codex, atau Ollama sesuai preset) yang mengembalikan JSON terstruktur: topik, domain, bahasa, pembicara, <b>glosarium</b> istilah, dan dugaan salah dengar.</p>
       <p>Glosarium <b>diumpankan balik</b> ke Whisper (<code>initial_prompt</code> + <code>hotwords</code>), sehingga kalimat berikutnya mengeja istilah dengan benar. Inilah yang mencegah “salah dengar”.</p>`, demo:"context" },
   { key:"Tahap 6", title:"Stop → koreksi berbasis konteks", nodes:["n-live","n-cor","n-ctx"], edges:["e-live-cor","e-ctx-cor"], llm:true,
-    html:`<p>Saat Anda menekan <b>Stop</b>, sisa antrean ditranskripsi, lalu Claude membaca <b>seluruh</b> transkrip beserta konteks final dan mengusulkan koreksi per segmen.</p>
+    html:`<p>Saat Anda menekan <b>Stop</b>, sisa antrean ditranskripsi, lalu AI membaca <b>seluruh</b> transkrip beserta konteks final dan mengusulkan koreksi per segmen.</p>
       <ul><li>Hanya salah dengar yang jelas: istilah, nama, akronim.</li><li>Gaya bicara tidak diubah.</li><li>Teks asli tetap disimpan (<code>transcript_raw.json</code>, <code>corrections.json</code>).</li></ul>`, demo:"correct" },
   { key:"Tahap 7", title:"Ringkasan otomatis", nodes:["n-cor","n-sum"], edges:["e-cor-sum"], llm:true,
     html:`<p>Transkrip yang sudah dikoreksi diringkas menjadi catatan Markdown yang <b>di-stream</b> langsung ke layar:</p>
-      <ul><li>Ringkasan &amp; konteks (mata kuliah, dosen)</li><li>Poin penting dengan timestamp</li><li>Tindak lanjut / bahan belajar</li><li>Pertanyaan terbuka &amp; glosarium istilah</li></ul>`, demo:"summary" },
+      <ul><li>Ringkasan &amp; konteks (mata kuliah, dosen)</li><li>Poin penting dengan timestamp</li><li>Tindak lanjut / bahan belajar</li><li>Pertanyaan terbuka &amp; glosarium istilah</li></ul><p>AI gagal (mis. kuota habis)? Klik <b>Proses ulang AI</b> di Riwayat, tanpa merekam ulang.</p>`, demo:"summary" },
   { key:"Tahap 8", title:"Semua hasil tersimpan", nodes:["n-wav","n-out","n-sum"], edges:["e-wav-out"], out:true,
     html:`<p>Setiap sesi punya folder sendiri di <code>recordings/</code>. Semua bisa dibuka lagi dari panel <b>Riwayat</b> di aplikasi.</p>
       <ul><li><code>audio.wav</code> — rekaman asli</li><li><code>transcript.txt / .srt / .json</code> — transkrip (SRT siap untuk subtitle)</li><li><code>context.json</code>, <code>corrections.json</code></li><li><code>summary.md</code> — ringkasan / catatan kuliah</li></ul>`, demo:"files" },
@@ -404,7 +404,7 @@ const DEMOS = {
   },
   context(){
     setBar("konteks terdeteksi", true); runClock();
-    demo.innerHTML = `<div class="ctx"><div class="lbl">Konteks (Claude)</div><div id="topic" style="font-weight:600;margin:4px 0">menganalisis…</div><div class="chips" id="gl"></div></div><div id="lines"></div>`;
+    demo.innerHTML = `<div class="ctx"><div class="lbl">Konteks (AI)</div><div id="topic" style="font-weight:600;margin:4px 0">menganalisis…</div><div class="chips" id="gl"></div></div><div id="lines"></div>`;
     later(()=>$("#topic").textContent = "Teknologi Pemrosesan Batubara · kuliah, satu pembicara (dosen)", 900);
     ["HGI (Hardgrove Grindability Index)","lignit","kokas metalurgi","CSN (Crucible Swelling Number)","gasifikasi","syngas"].forEach((g,i)=>later(()=>$("#gl").insertAdjacentHTML("beforeend",`<span>${g}</span>`), 1300+i*350));
     LINES_AFTER.forEach((l,i)=>later(()=>$("#lines").insertAdjacentHTML("beforeend",`<div class="line"><span class="t">${l[0]}</span><span>${l[1].replace(/(CSN|kokas metalurgi|gasifikasi|syngas)/g,'<span class="fix">$1</span>')}</span></div>`), 3400+i*1300));
