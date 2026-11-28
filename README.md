@@ -22,7 +22,17 @@ Penjelasan visual alurnya ada di [docs/alur-sistem.html](docs/alur-sistem.html),
 * Opsional (mode langganan): [Claude Code](https://claude.com/claude-code) yang sudah login dengan akun Claude Pro/Max. Pemakaian dihitung dari kuota langganan, bukan API. Di folder proyek tersedia juga perintah `/notulen` untuk membuat notulen dari rekaman secara manual di Claude Code.
 * Opsional (mode offline, gratis): [Ollama](https://ollama.com) + `ollama pull qwen3:8b`. Kualitas koreksi dan ringkasan di bawah Claude.
 
-## Instalasi \& menjalankan
+## Instalasi cepat (installer)
+
+Unduh `ATSA-setup-<versi>.exe` dari halaman [Releases](https://github.com/mudzofars/-Audio-Text-Summary-Analysis-ATSA-/releases), jalankan, lalu buka **ATSA** dari Start Menu atau desktop. Tidak perlu Python atau .NET, dan tidak perlu hak admin (terpasang di `%LOCALAPPDATA%\Programs\ATSA`).
+
+* Bila PC punya kartu NVIDIA, centang **Akselerasi GPU NVIDIA**: installer mengunduh pustaka CUDA (±1,5 GB).
+* API key Claude (opsional) diisi lewat Start Menu → **Atur API key (.env)**. Tanpa key, pakai mode **AI: Manual**.
+* Rekaman tersimpan di folder `recordings` di dalam folder instalasi (Start Menu → **Folder rekaman**) dan tidak dihapus saat uninstall.
+
+Membuat installer sendiri: `.venv\Scripts\python installeruild.py` (butuh .NET SDK dan [Inno Setup 6](https://jrsoftware.org/isinfo.php)); hasilnya di `installer\dist\`.
+
+## Instalasi dari kode sumber
 
 ```powershell
 setup.bat        # venv + dependensi + build helper + membuat .env
@@ -83,6 +93,7 @@ atsa/handoff.py     prompt siap-tempel untuk AI chat (mode manual)
 native/ProcLoopback/       helper C# WASAPI process loopback -> PCM ke stdout
 web/index.html             antarmuka
 docs/alur-sistem.html      animasi penjelasan alur
+installer/                 build.py + atsa.iss: membuat ATSA-setup.exe
 ```
 
 ## Catatan

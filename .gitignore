@@ -18,3 +18,8 @@ native/ProcLoopback/obj/
 !.claude/commands/
 *.log
 Thumbs.db
+
+# Build installer
+installer/cache/
+installer/build/
+installer/dist/

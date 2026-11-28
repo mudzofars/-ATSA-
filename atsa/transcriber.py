@@ -40,6 +40,12 @@ def _add_cuda_dll_dirs() -> None:
 _add_cuda_dll_dirs()
 
 
+def _has_cublas() -> bool:
+    """cuBLAS tersedia (paket nvidia-cublas-cu12 atau CUDA Toolkit di PATH)? Tanpa ini GPU gagal saat transkripsi."""
+    import shutil
+    return shutil.which("cublas64_12.dll") is not None
+
+
 def _collapse_repeats(text: str) -> str:
     """Buang kalimat yang terulang berturut-turut (halusinasi umum Whisper)."""
     import re
@@ -79,7 +85,7 @@ def load_whisper(model_name: str = "auto", device: str = "auto"):
     import ctranslate2
 
     if device == "auto":
-        device = "cuda" if ctranslate2.get_cuda_device_count() > 0 else "cpu"
+        device = "cuda" if ctranslate2.get_cuda_device_count() > 0 and _has_cublas() else "cpu"
     if model_name == "auto":
         model_name = "large-v3-turbo" if device == "cuda" else "small"
     compute = "float16" if device == "cuda" else "int8"
