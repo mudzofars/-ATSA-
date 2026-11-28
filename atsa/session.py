@@ -47,7 +47,12 @@ class RecordingSession:
         self._ctx_stop = threading.Event()
 
         try:
-            self.llm: ClaudeEngine | None = make_engine(self.cfg)
+            if self.cfg.get("llm_preset") == "manual":
+                # Mode manual: tanpa API sama sekali; hasil transkrip dikirim sendiri ke AI chat gratis.
+                self.llm = None
+                self.emit("status", {"message": "Mode manual: tanpa API. Setelah Stop, kirim transkrip ke ChatGPT/Gemini/Claude."})
+            else:
+                self.llm: ClaudeEngine | None = make_engine(self.cfg)
         except LLMUnavailable as e:
             self.llm = None
             self.emit("status", {"message": f"AI tidak aktif: {e}"})

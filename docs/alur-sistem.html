@@ -34,6 +34,7 @@ svg{width:100%;height:auto;display:block}
 .node text{fill:var(--ink);font-size:14px;font-weight:600;text-anchor:middle}
 .node .sub{fill:var(--muted);font-size:11.5px;font-weight:400}
 .node .ico{font-size:22px}
+.node .sub.sm{font-size:10px}
 .node.on rect{stroke:var(--accent);stroke-width:2.5;fill:var(--accent-soft)}
 .node.llm.on rect{stroke:var(--llm);fill:var(--llm-soft)}
 .node.out.on rect{stroke:var(--ok);fill:var(--ok-soft)}
@@ -41,6 +42,9 @@ svg{width:100%;height:auto;display:block}
 .edge.on{stroke:var(--accent)}
 .edge.llm.on{stroke:var(--llm)}
 .edge.dash{stroke-dasharray:5 5}
+.node.ext.on rect{stroke:var(--warn);fill:var(--warn-soft)}
+.edge.ext.on{stroke:var(--warn)}
+.dotp.ext{fill:var(--warn)}
 .elabel{fill:var(--muted);font-size:11px;text-anchor:middle}
 .dotp{fill:var(--accent)}
 .dotp.llm{fill:var(--llm)}
@@ -106,18 +110,35 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 /* ---- mode video vertikal 1080x1920 (?video=1), dipakai untuk membuat MP4 */
 html.video,html.video body{width:1080px;height:1920px;overflow:hidden}
 html.video body{background:radial-gradient(900px 700px at 50% 0%,#18203a 0%,var(--bg) 65%)}
+html.video[data-theme="light"] body{background:radial-gradient(900px 700px at 50% 0%,#dfe7ff 0%,var(--bg) 65%)}
 html.video .wrap{zoom:1.5;width:720px;height:1280px;max-width:none;padding:34px 18px 22px;display:flex;flex-direction:column}
 html.video *{animation:none!important;transition:none!important}
-html.video .lede.long,html.video .arch,html.video .controls button,html.video #stepNo{display:none}
-html.video h1{font-size:30px}
+html.video .lede.long,html.video .arch,html.video .controls button,html.video #stepNo,html.video .legend{display:none}
+html.video h1{font-size:28px}
+html.video .lede{margin-bottom:10px}
+html.video .node text{font-size:15px}
+html.video .node .sub,html.video .node .sub.sm{font-size:12px}
+html.video .elabel{font-size:11.5px}
 html.video .diagram{padding:4px 2px 0}
 html.video .controls{padding:8px 12px}
 html.video .grid{grid-template-columns:1fr;grid-template-rows:auto 1fr;flex:1;min-height:0;margin-top:12px;gap:12px}
-html.video .explain{padding:14px 18px}
+html.video .explain{padding:12px 18px 8px}
 html.video .explain p,html.video .explain li{font-size:14.5px}
 html.video .demo{min-height:0}
 html.video .foot{display:block}
-.foot{display:none;text-align:center;color:var(--muted);font-size:13px;margin-top:12px}
+.foot{text-align:center;color:var(--muted);font-size:13px;margin-top:12px;line-height:1.5}
+.foot b{color:var(--warn)}
+.outro{display:none;position:fixed;inset:0;z-index:5;background:var(--bg);flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:0 60px}
+html.video .outro.show{display:flex}
+.outro .big{font-size:150px;font-weight:800;letter-spacing:6px;line-height:1;color:var(--ink)}
+.outro .big span{color:var(--accent)}
+.outro .acr{font-size:36px;color:var(--muted);margin-top:18px}
+.outro .acr b{color:var(--ink)}
+.outro .warn{margin-top:70px;border:2px solid var(--warn);background:var(--warn-soft);border-radius:28px;padding:34px 40px;font-size:34px;line-height:1.45;text-align:left}
+.outro .warn h3{margin:0 0 12px;font-size:40px;color:var(--warn)}
+.outro .gh{margin-top:70px;font-size:30px;color:var(--muted)}
+.outro .gh div{margin-top:12px;font-size:31px;font-weight:600;color:var(--accent);word-break:break-all}
+.outro .by{margin-top:60px;font-size:32px;color:var(--muted)}
 </style>
 </head>
 <body>
@@ -146,12 +167,15 @@ html.video .foot{display:block}
       <path id="e-ctx-cor" class="edge llm dash" d="M790,130 L790,330 L818,360" marker-end="url(#arr)"/>
       <path id="e-cor-sum" class="edge llm" d="M885,430 L885,450 L1010,450 L1010,430" marker-end="url(#arr)"/>
       <path id="e-wav-out" class="edge" d="M505,430 L505,480" marker-end="url(#arr)"/>
+      <path id="e-live-chat" class="edge ext" d="M950,185 L1015,185 L1015,132" marker-end="url(#arr)"/>
+      <path id="e-chat-out" class="edge ext" d="M1070,95 L1090,95 L1090,497 L1072,497" marker-end="url(#arr)"/>
 
       <text class="elabel" x="600" y="190">16 kHz</text>
       <text class="elabel" x="520" y="300" text-anchor="start">48 kHz</text>
       <text class="elabel" x="864" y="86">transkrip</text>
       <text class="elabel" x="716" y="86">glosarium</text>
       <text class="elabel" x="905" y="300" text-anchor="start">saat Stop</text>
+      <text class="elabel" x="1022" y="165" text-anchor="start">manual</text>
 
       <!-- nodes -->
       <g class="node" id="n-src"><rect x="30" y="140" width="140" height="120" rx="14"/>
@@ -171,7 +195,7 @@ html.video .foot{display:block}
         <text class="sub" x="885" y="215">per segmen</text></g>
       <g class="node llm" id="n-ctx"><rect x="740" y="60" width="100" height="70" rx="14"/>
         <text x="790" y="90">Konteks</text>
-        <text class="sub" x="790" y="110">Claude</text></g>
+        <text class="sub" x="790" y="110">Claude / Ollama</text></g>
       <g class="node out" id="n-wav"><rect x="440" y="350" width="130" height="80" rx="14"/>
         <text class="ico" x="505" y="382">💾</text><text x="505" y="410">audio.wav</text></g>
       <g class="node llm" id="n-cor"><rect x="820" y="350" width="130" height="80" rx="14"/>
@@ -180,13 +204,17 @@ html.video .foot{display:block}
       <g class="node llm" id="n-sum"><rect x="960" y="350" width="110" height="80" rx="14"/>
         <text x="1015" y="385">Ringkasan</text>
         <text class="sub" x="1015" y="405">Claude</text></g>
+      <g class="node ext" id="n-chat"><rect x="960" y="60" width="110" height="70" rx="14"/>
+        <text x="1015" y="90">AI chat gratis</text>
+        <text class="sub sm" x="1015" y="110">ChatGPT·Gemini·Claude</text></g>
       <g class="node out" id="n-out"><rect x="300" y="480" width="770" height="34" rx="10"/>
-        <text x="685" y="502" class="sub" style="font-size:13px">📁 recordings/&lt;sesi&gt;/ — audio.wav · transcript.txt · transcript.srt · transcript.json · context.json · corrections.json · summary.md</text></g>
+        <text x="685" y="502" class="sub" style="font-size:13px">📁 recordings/&lt;sesi&gt;/ — audio.wav · transcript.txt · transcript.srt · transcript.json · context.json · corrections.json · summary(_chat).md</text></g>
       <g id="particles"></g>
     </svg>
     <div class="legend">
       <span style="--c:var(--accent)">aliran audio / teks</span>
       <span style="--c:var(--llm)">AI (Claude) — konteks, koreksi, ringkasan</span>
+      <span style="--c:var(--warn)">mode manual — tanpa API, kirim ke AI chat gratis</span>
       <span style="--c:var(--ok)">file hasil</span>
     </div>
     <div class="controls">
@@ -216,16 +244,27 @@ html.video .foot{display:block}
       <tr><td>Transkripsi</td><td><code>faster-whisper</code> (large-v3-turbo di GPU, small di CPU)</td><td>Segmenter memotong di jeda bicara; prompt &amp; hotwords diisi glosarium dari konteks.</td></tr>
       <tr><td>Deteksi konteks</td><td>Claude (Haiku/Sonnet/Opus sesuai preset), atau Claude Code (langganan) / Ollama (offline)</td><td>Tiap ±90 detik: topik, domain, bahasa, pembicara, glosarium, dugaan salah dengar → umpan balik ke Whisper.</td></tr>
       <tr><td>Koreksi &amp; ringkasan</td><td>Claude</td><td>Setelah Stop: koreksi salah dengar berdasarkan konteks penuh, lalu ringkasan Markdown: catatan kuliah atau notulen rapat.</td></tr>
+      <tr><td>Mode manual (tanpa API)</td><td>Clipboard + <code>prompt_ringkasan.txt</code></td><td>Tanpa API key: ATSA hanya merekam &amp; mentranskripsi lokal. Tombol ChatGPT / Gemini / Claude menyalin prompt + transkrip lalu membuka situsnya; jawaban ditempel balik dan disimpan sebagai <code>summary.md</code> / <code>summary_chat.md</code>.</td></tr>
       <tr><td>UI</td><td>Flask + Server-Sent Events</td><td>Antarmuka web lokal di <code>http://127.0.0.1:8765</code> dengan meter level, transkrip live, panel konteks, riwayat.</td></tr>
     </table>
   </div>
-  <div class="foot">github.com/mudzofars · ATSA</div>
+  <div class="foot"><b>⚠ Rekam hanya dengan izin dosen/peserta.</b><br>github.com/mudzofars/-Audio-Text-Summary-Analysis-ATSA-</div>
+</div>
+<div class="outro" id="outro">
+  <div class="big">AT<span>SA</span></div>
+  <div class="acr"><b>A</b>udio · <b>T</b>ext · <b>S</b>ummary · <b>A</b>nalysis</div>
+  <div class="warn"><h3>⚠ Etika &amp; privasi</h3>
+    Minta izin dosen dan semua peserta sebelum merekam, serta ikuti aturan kampus/kantor.<br>
+    Rekaman, transkrip, dan ringkasan tersimpan lokal di laptop Anda. Ke AI (Claude API atau AI chat) hanya teks transkrip yang dikirim, bukan audionya.</div>
+  <div class="gh">Kode sumber (gratis, lisensi MIT):<div>github.com/mudzofars/<br>-Audio-Text-Summary-Analysis-ATSA-</div></div>
+  <div class="by">by <b style="color:var(--ink)">mudzofars</b></div>
 </div>
 
 <script>
 const $ = s => document.querySelector(s);
 const VIDEO = new URLSearchParams(location.search).has("video");
-if (VIDEO) { document.documentElement.classList.add("video"); document.documentElement.dataset.theme = "dark"; }
+if (VIDEO) { document.documentElement.classList.add("video");
+  document.documentElement.dataset.theme = new URLSearchParams(location.search).get("theme") === "light" ? "light" : "dark"; }
 const STEPS = [
   { key:"Tahap 1", title:"Pilih sumber audio", nodes:["n-src"], edges:[],
     html:`<p>Seperti OBS, Anda memilih <b>dari mana</b> audio diambil. Daftar aplikasi dibaca dari sesi audio Windows, dan yang sedang memutar suara ditandai.</p>
@@ -252,10 +291,14 @@ const STEPS = [
   { key:"Tahap 8", title:"Semua hasil tersimpan", nodes:["n-wav","n-out","n-sum"], edges:["e-wav-out"], out:true,
     html:`<p>Setiap sesi punya folder sendiri di <code>recordings/</code>. Semua bisa dibuka lagi dari panel <b>Riwayat</b> di aplikasi.</p>
       <ul><li><code>audio.wav</code> — rekaman asli</li><li><code>transcript.txt / .srt / .json</code> — transkrip (SRT siap untuk subtitle)</li><li><code>context.json</code>, <code>corrections.json</code></li><li><code>summary.md</code> — ringkasan / catatan kuliah</li></ul>`, demo:"files" },
+  { key:"Opsi", title:"Mode manual: tanpa API, gratis", nodes:["n-live","n-chat","n-out"], edges:["e-live-chat","e-chat-out"], ext:true,
+    html:`<p>Tidak punya API key? Pilih preset <b>AI: Manual</b>. Konteks, koreksi, dan ringkasan otomatis dilewati; rekaman &amp; transkrip tetap 100% lokal.</p>
+      <ul><li>Setelah Stop, klik <b>ChatGPT / Gemini / Claude</b>: prompt + transkrip disalin, situsnya dibuka → tempel (Ctrl+V).</li><li>Transkrip panjang: upload <code>prompt_ringkasan.txt</code>.</li><li>Tempel jawaban AI ke ATSA → tersimpan <code>summary_chat.md</code>.</li></ul>`, demo:"chat" },
 ];
 
 // SPEED < 1 = lebih cepat: semua jeda animasi demo dikali SPEED.
-const SPEED = 0.55, STEP_MS = 4500;
+// Mode video lebih cepat lagi: 9 tahap x 2,95 detik + kartu penutup = 30 detik.
+const SPEED = VIDEO ? 0.36 : 0.55, STEP_MS = VIDEO ? 2950 : 4500;
 let cur = 0, playing = false, timers = [], raf = 0;
 const stepsEl = $("#steps");
 STEPS.forEach((s,i)=>{ const b=document.createElement("i"); b.title=s.title; b.onclick=()=>{stopPlay(); go(i);}; stepsEl.appendChild(b); });
@@ -275,7 +318,11 @@ function go(i){
   $("#explain").innerHTML = `<div class="k">${s.key}</div><h2>${s.title}</h2>${s.html}`;
   animateParticles(s);
   DEMOS[s.demo]();
-  if (playing) timers.push(setTimeout(()=>go(cur+1), STEP_MS));
+  if (playing) timers.push(setTimeout(()=>{
+    // mode video: setelah tahap terakhir tampilkan kartu penutup (disclaimer + link GitHub)
+    if (VIDEO && cur === STEPS.length-1) { clearTimers(); $("#outro").classList.add("show"); }
+    else go(cur+1);
+  }, STEP_MS));
 }
 
 // partikel mengalir di sepanjang edge yang aktif
@@ -285,7 +332,7 @@ function animateParticles(s){
   const items = [];
   s.edges.forEach((id, k) => {
     const path = document.getElementById(id), len = path.getTotalLength();
-    const cls = path.classList.contains("llm") ? "llm" : (s.out ? "ok" : "");
+    const cls = path.classList.contains("llm") ? "llm" : path.classList.contains("ext") ? "ext" : (s.out ? "ok" : "");
     for (let j=0;j<3;j++){
       const c = document.createElementNS("http://www.w3.org/2000/svg","circle");
       c.setAttribute("r", 4.5); c.setAttribute("class", "dotp " + cls); g.appendChild(c);
@@ -388,6 +435,19 @@ const DEMOS = {
     demo.innerHTML = `<div style="font-size:13px;color:var(--muted);margin-bottom:8px">recordings/2026-11-28_080000_Kuliah-Pemrosesan-Batubara/</div><div class="files" id="fl"></div>`;
     f.forEach((x,i)=>later(()=>$("#fl").insertAdjacentHTML("beforeend",`<div class="file"><b>${x[0]}</b><small>${x[1]}</small></div>`), 250*i));
   },
+  chat(){
+    setBar("selesai · AI: Manual (tanpa API)", false); $("#clock").textContent="00:45";
+    const btn = n => `<span style="flex:1;text-align:center;border:1px solid var(--line);border-radius:8px;padding:6px 0;font-weight:600;font-size:13px" id="b-${n}">${n} ↗</span>`;
+    demo.innerHTML = `<div style="font-size:12px;color:var(--warn);text-transform:uppercase;letter-spacing:.7px;font-weight:600">Kirim ke AI chat (gratis)</div>
+      <div style="display:flex;gap:6px;margin:8px 0">${btn("ChatGPT")}${btn("Gemini")}${btn("Claude")}</div>
+      <div id="cs" style="font-size:13px;color:var(--muted);min-height:38px"></div>
+      <div id="cr" style="border:1px dashed var(--line);border-radius:10px;padding:8px 10px;font-size:12.5px;min-height:70px;color:var(--muted)">Tempel hasil jawaban AI di sini…</div>
+      <div id="cf" style="font-size:13px;margin-top:8px"></div>`;
+    later(()=>{ const b=$("#b-ChatGPT"); b.style.borderColor="var(--warn)"; b.style.background="var(--warn-soft)";
+      $("#cs").innerHTML = "✔ Prompt + transkrip disalin (72 baris · 10.892 karakter)<br>↗ chatgpt.com dibuka → Ctrl+V → kirim"; }, 700);
+    later(()=>{ $("#cr").style.color="var(--ink)"; $("#cr").innerHTML = "<b># Peningkatan Mutu Batubara</b><br>## Poin Penting<br>• Kemampuan giling diukur dengan HGI [00:09]<br>• Lignit berkadar air tinggi [00:16]"; }, 2600);
+    later(()=>{ $("#cf").innerHTML = `<span style="color:var(--ok)">💾 Disimpan: summary_chat.md</span> · tampil di tab Ringkasan`; }, 4200);
+  },
 };
 
 function stopPlay(){ playing = false; $("#play").textContent = "▶ Putar"; }
@@ -398,7 +458,36 @@ document.querySelectorAll(".node").forEach(n => n.style.cursor = "pointer");
 document.querySelectorAll(".node").forEach(n => n.addEventListener("click", () => {
   const i = STEPS.findIndex(s => s.nodes[s.nodes.length-1] === n.id || s.nodes.includes(n.id)); if (i>=0){ stopPlay(); go(i); }
 }));
-if (VIDEO) { playing = true; document.querySelector(".diagram svg").setAttribute("viewBox", "20 50 1062 468"); }
+if (VIDEO) { playing = true; portraitDiagram(); }
+
+// Tata letak diagram portrait (3 kolom x 4 baris) khusus mode video, agar kotak & teks lebih besar.
+function portraitDiagram(){
+  const svg = document.querySelector(".diagram svg");
+  svg.setAttribute("viewBox", "0 0 640 468");
+  const W = 160, H = 70, POS = { "n-src":[20,8], "n-cap":[230,8], "n-mix":[440,8], "n-ctx":[20,108], "n-asr":[230,108],
+    "n-live":[230,208], "n-wav":[440,208], "n-cor":[230,308], "n-sum":[440,308], "n-chat":[20,208] };
+  for (const [id,[x,y]] of Object.entries(POS)) {
+    const g = document.getElementById(id), r = g.querySelector("rect");
+    r.setAttribute("x", x); r.setAttribute("y", y); r.setAttribute("width", W); r.setAttribute("height", H);
+    const ico = g.querySelector(".ico"), texts = [...g.querySelectorAll("text:not(.ico)")];
+    const cx = ico ? x + 96 : x + W/2;
+    if (ico) { ico.setAttribute("x", x + 28); ico.setAttribute("y", y + 44); }
+    const ys = texts.length > 1 ? [y + 31, y + 52] : [y + 41];
+    texts.forEach((t,k) => { t.setAttribute("x", cx); t.setAttribute("y", ys[k]); });
+  }
+  const out = document.getElementById("n-out"), orr = out.querySelector("rect"), ot = out.querySelector("text");
+  orr.setAttribute("x", 20); orr.setAttribute("y", 408); orr.setAttribute("width", 580); orr.setAttribute("height", 54);
+  ot.setAttribute("x", 310); ot.setAttribute("y", 429);
+  ot.innerHTML = '📁 recordings/&lt;sesi&gt;/<tspan x="310" dy="18" style="font-size:11.5px">audio.wav · transcript.txt/.srt/.json · context.json · corrections.json · summary(_chat).md</tspan>';
+  const E = { "e-src-cap":"M180,43 L228,43", "e-cap-mix":"M390,43 L438,43", "e-mix-asr":"M480,78 L480,93 L320,93 L320,106",
+    "e-mix-wav":"M560,78 L560,206", "e-asr-live":"M310,178 L310,206",
+    "e-ctx-asr":"M180,143 L228,143", "e-live-cor":"M310,278 L310,306", "e-ctx-cor":"M20,158 L8,158 L8,343 L228,343",
+    "e-cor-sum":"M390,343 L438,343", "e-wav-out":"M600,243 L622,243 L622,433 L602,433",
+    "e-live-ctx":"M230,222 L205,222 L205,166 L182,166", "e-live-chat":"M230,258 L182,258", "e-chat-out":"M100,278 L100,406" };
+  for (const [id,d] of Object.entries(E)) document.getElementById(id).setAttribute("d", d);
+  const LBL = [[400,88,"middle"],[568,145,"start"],[150,198,"middle"],[204,133,"middle"],[326,295,"start"],[106,296,"start"]];
+  document.querySelectorAll(".elabel").forEach((t,k) => { t.setAttribute("x", LBL[k][0]); t.setAttribute("y", LBL[k][1]); t.style.textAnchor = LBL[k][2]; });
+}
 go(0);
 </script>
 </body>

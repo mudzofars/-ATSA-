@@ -7,10 +7,13 @@ Lalu buka  http://127.0.0.1:8765
 from __future__ import annotations
 
 import json
+import subprocess
 import os
 import queue
 import threading
 import webbrowser
+
+from pathlib import Path
 
 from flask import Flask, Response, abort, jsonify, request, send_from_directory
 
@@ -171,6 +174,44 @@ def api_open_folder(dirname):
     folder = (RECORDINGS_DIR / dirname).resolve()
     if RECORDINGS_DIR.resolve() in folder.parents and folder.exists():
         os.startfile(folder)
+    return jsonify({"ok": True})
+
+
+def _rec_folder(dirname: str) -> Path:
+    folder = (RECORDINGS_DIR / dirname).resolve()
+    if RECORDINGS_DIR.resolve() not in folder.parents or not folder.is_dir():
+        abort(404)
+    return folder
+
+
+@app.get("/api/handoff/<dirname>")
+def api_handoff(dirname):
+    """Prompt siap-tempel untuk ChatGPT/Gemini/Claude (gratis, tanpa API); juga disimpan sebagai file."""
+    from atsa.handoff import build_prompt, CHAT_SITES, PROMPT_FILE
+    folder = _rec_folder(dirname)
+    text, n = build_prompt(folder, CFG.get("summary_language", "Indonesia"))
+    return jsonify({"text": text, "chars": len(text), "lines": n, "file": PROMPT_FILE,
+                    "sites": {k: {"name": v[0], "url": v[1]} for k, v in CHAT_SITES.items()}})
+
+
+@app.post("/api/handoff/<dirname>/result")
+def api_handoff_result(dirname):
+    from atsa.handoff import save_chat_result
+    folder = _rec_folder(dirname)
+    text = (request.get_json(silent=True) or {}).get("text", "")
+    if not text.strip():
+        return jsonify({"error": "Hasil kosong."}), 400
+    return jsonify({"ok": True, "file": save_chat_result(folder, text)})
+
+
+@app.post("/api/reveal/<dirname>/<fname>")
+def api_reveal(dirname, fname):
+    """Buka Explorer dengan file terpilih (memudahkan drag & drop ke chat)."""
+    folder = _rec_folder(dirname)
+    f = (folder / fname).resolve()
+    if f.parent != folder or not f.exists():
+        abort(404)
+    subprocess.Popen(["explorer", "/select,", str(f)])
     return jsonify({"ok": True})
 
 

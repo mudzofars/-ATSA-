@@ -10,7 +10,7 @@ Perekam audio ala OBS khusus audio untuk Windows: pilih **aplikasi tertentu** (Z
 * **koreksi transkrip** berdasarkan konteks penuh setelah rekaman selesai
 * **ringkasan/notulen** Markdown: poin penting, keputusan, tindak lanjut, glosarium
 
-Penjelasan visual alurnya ada di [docs/alur-sistem.html](docs/alur-sistem.html), atau buka menu **Alur sistem** di aplikasi.
+Penjelasan visual alurnya ada di [docs/alur-sistem.html](docs/alur-sistem.html), atau buka menu **Alur sistem** di aplikasi. Versi video vertikal 30 detik: [gelap](docs/ATSA-alur-sistem-vertikal.mp4) · [terang](docs/ATSA-alur-sistem-vertikal-light.mp4).
 
 ## Kebutuhan
 
@@ -18,7 +18,7 @@ Penjelasan visual alurnya ada di [docs/alur-sistem.html](docs/alur-sistem.html),
 * Python 3.10+
 * .NET SDK 8/9, hanya untuk mem-build helper `ProcLoopback.exe` satu kali
 * Opsional: GPU NVIDIA, supaya model `large-v3-turbo` berjalan real-time
-* Opsional: `ANTHROPIC\_API\_KEY` untuk konteks, koreksi, dan ringkasan. Tanpa key, rekaman dan transkripsi tetap jalan.
+* Opsional: `ANTHROPIC\_API\_KEY` untuk konteks, koreksi, dan ringkasan otomatis. Tanpa key, rekaman dan transkripsi tetap jalan, dan ringkasan bisa dibuat gratis lewat **mode manual** (lihat di bawah).
 * Opsional (mode langganan): [Claude Code](https://claude.com/claude-code) yang sudah login dengan akun Claude Pro/Max. Pemakaian dihitung dari kuota langganan, bukan API. Di folder proyek tersedia juga perintah `/notulen` untuk membuat notulen dari rekaman secara manual di Claude Code.
 * Opsional (mode offline, gratis): [Ollama](https://ollama.com) + `ollama pull qwen3:8b`. Kualitas koreksi dan ringkasan di bawah Claude.
 
@@ -26,9 +26,11 @@ Penjelasan visual alurnya ada di [docs/alur-sistem.html](docs/alur-sistem.html),
 
 ```powershell
 setup.bat        # venv + dependensi + build helper + membuat .env
-notepad .env     # isi ANTHROPIC\_API\_KEY=sk-ant-...
+notepad .env     # isi ANTHROPIC\_API\_KEY=sk-ant-...   (lewati bila memakai mode manual)
 run.bat          # membuka http://127.0.0.1:8765
 ```
+
+Setelah `git pull` versi baru, tutup jendela `run.bat` lalu jalankan lagi agar kode baru termuat.
 
 Saat pertama kali dijalankan, model Whisper diunduh otomatis (\~1,6 GB untuk large-v3-turbo).
 
@@ -40,6 +42,17 @@ Saat pertama kali dijalankan, model Whisper diunduh otomatis (\~1,6 GB untuk lar
 4. Tekan **Stop**. Aplikasi menyelesaikan transkripsi, mengoreksi salah dengar, lalu ringkasan di-stream di tab **Ringkasan**.
 5. Semua file tersimpan di `recordings/<tanggal>\_<nama>/`. Rekaman lama bisa dibuka lagi dari panel **Riwayat**.
 
+### Mode manual: ringkasan gratis tanpa API
+
+Pilih **AI: Manual** di dropdown AI. ATSA hanya merekam dan mentranskripsi di komputer Anda, tanpa memanggil API apa pun. Setelah Stop (atau saat membuka rekaman dari Riwayat), muncul kartu **Kirim ke AI chat (gratis)**:
+
+1. Klik **ChatGPT**, **Gemini**, atau **Claude**. Prompt berisi instruksi format notulen, info sesi, dan transkrip ber-timestamp disalin ke clipboard, lalu situs chat-nya dibuka.
+2. Tempel (Ctrl+V) di chat dan kirim. Akun gratis cukup.
+3. Transkrip panjang yang ditolak/terpotong: klik **Tampilkan file prompt** lalu upload `prompt_ringkasan.txt` ke chat.
+4. Salin jawaban AI, tempel ke kotak di ATSA, klik **Simpan hasil**. Hasilnya tersimpan sebagai `summary.md` (atau `summary_chat.md` bila ringkasan ATSA sudah ada) dan tampil di tab **Ringkasan**.
+
+Tombol yang sama juga tersedia di mode lain, misalnya untuk membandingkan ringkasan ATSA dengan AI chat.
+
 ## Konfigurasi (`config.json`, opsional)
 
 |Kunci|Default|Keterangan|
@@ -47,7 +60,7 @@ Saat pertama kali dijalankan, model Whisper diunduh otomatis (\~1,6 GB untuk lar
 |`whisper\_model`|`auto`|`auto` = large-v3-turbo (GPU) / small (CPU); bisa `medium`, `large-v3`, …|
 |`whisper\_device`|`auto`|`cuda` / `cpu`|
 |`language`|`auto`|`id`, `en`, … (mengunci bahasa membuat transkripsi lebih stabil)|
-|`llm\_preset`|`standar`|`hemat` (Haiku), `standar` (Haiku live + Sonnet akhir), `terbaik` (Sonnet + Opus), `claude_code` (langganan Pro, tanpa API), `offline` (Ollama). Bisa dipilih juga di UI.|
+|`llm\_preset`|`standar`|`hemat` (Haiku), `standar` (Haiku live + Sonnet akhir), `terbaik` (Sonnet + Opus), `claude_code` (langganan Pro, tanpa API), `offline` (Ollama), `manual` (tanpa AI; transkrip dikirim sendiri ke ChatGPT/Gemini/Claude gratis). Bisa dipilih juga di UI.|
 |`llm\_model\_live` / `llm\_model\_final`|kosong|menimpa model Claude per tahap secara manual|
 |`llm\_server\_fallback`|`true`|fallback server-side bila request ditolak classifier keamanan|
 |`context\_interval\_sec`|`90`|jeda antar pembaruan konteks live|
@@ -66,6 +79,7 @@ atsa/capture.py     sumber audio, mixer, penulis WAV, downsampler
 atsa/transcriber.py segmenter + faster-whisper (prompt/hotwords dari konteks)
 atsa/llm.py         Claude / Ollama: deteksi konteks, koreksi, ringkasan
 atsa/session.py     orkestrasi satu sesi rekaman
+atsa/handoff.py     prompt siap-tempel untuk AI chat (mode manual)
 native/ProcLoopback/       helper C# WASAPI process loopback -> PCM ke stdout
 web/index.html             antarmuka
 docs/alur-sistem.html      animasi penjelasan alur
@@ -76,12 +90,12 @@ docs/alur-sistem.html      animasi penjelasan alur
 * Audio diambil secara digital dari aplikasi, jadi volume speaker atau mute di Windows tidak memengaruhi rekaman. Mute **di dalam** aplikasi tetap berpengaruh.
 * Mode "Seluruh audio sistem" mengecualikan ATSA sendiri agar tidak terjadi feedback.
 * Transkrip mentah selalu disimpan (`transcript\_raw.json`); koreksi AI tercatat terpisah di `corrections.json`.
-* Perkiraan biaya Claude per rapat 1 jam: Hemat ±$0,1, Standar ±$0,5, Terbaik ±$2. Mode offline gratis.
+* Perkiraan biaya Claude per rapat 1 jam: Hemat ±$0,1, Standar ±$0,5, Terbaik ±$2. Mode offline dan manual gratis.
 * Di mode Hemat/Standar/Offline, tulis nama peserta dan istilah penting di **petunjuk konteks**: ini cara paling efektif mencegah salah dengar.
 
 ## Etika \& privasi
 
-Minta izin semua peserta sebelum merekam percakapan. Rekaman, transkrip, dan ringkasan disimpan hanya di komputer Anda (folder `recordings/`, tidak ikut ke git). Di mode Claude, teks transkrip dikirim ke API Anthropic untuk diproses; audionya tidak. Di mode offline tidak ada data yang keluar dari komputer.
+Minta izin semua peserta sebelum merekam percakapan. Rekaman, transkrip, dan ringkasan disimpan hanya di komputer Anda (folder `recordings/`, tidak ikut ke git). Di mode Claude, teks transkrip dikirim ke API Anthropic untuk diproses; audionya tidak. Di mode manual, transkrip hanya keluar saat Anda sendiri menempelkannya ke AI chat, dan berlaku kebijakan privasi layanan tersebut (akun gratis bisa dipakai untuk melatih model; matikan di pengaturan bila perlu). Di mode offline tidak ada data yang keluar dari komputer.
 
 ## Lisensi
 

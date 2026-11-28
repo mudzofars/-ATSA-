@@ -87,6 +87,10 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .tabs button{padding:3px 9px;font-size:11px;text-transform:uppercase;letter-spacing:.5px;border-radius:5px}
 .tabs button.on{border-color:var(--accent);color:var(--accent)}
 .err{color:var(--rec);font-size:11px}
+.chat{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 6px}
+.chat button{flex:1;min-width:80px}
+.chat-note{font-size:12px;color:var(--muted);margin:4px 0}
+#chatResult{min-height:70px;font-size:12px;margin-top:4px}
 </style>
 </head>
 <body>
@@ -122,6 +126,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
         <option value="terbaik">AI: Terbaik — Sonnet + Opus (±$2/jam)</option>
         <option value="claude_code">AI: Claude Code — langganan Pro (tanpa API)</option>
         <option value="offline">AI: Offline — model lokal Ollama (gratis)</option>
+        <option value="manual">AI: Manual — kirim ke ChatGPT/Gemini/Claude (gratis, tanpa API)</option>
       </select>
     </div>
     <div class="meter" id="master"><i></i></div>
@@ -155,6 +160,13 @@ button:disabled{opacity:.45;cursor:not-allowed}
       <div class="card"><h3>Glosarium (dipakai Whisper)</h3><div class="chips" id="cGloss"><span>—</span></div></div>
       <div class="card"><h3>Kemungkinan salah dengar</h3><div id="cMis" class="mh">—</div></div>
       <div class="card" id="filesCard" hidden><h3>File hasil</h3><div class="files" id="files"></div></div>
+      <div class="card" id="chatCard" hidden><h3>Kirim ke AI chat (gratis)</h3>
+        <div class="chat-note">Klik salah satu: prompt + transkrip disalin, lalu situsnya dibuka. Tempel (Ctrl+V) di chat dan kirim.</div>
+        <div class="chat" id="chatBtns"></div>
+        <div class="chat-note" id="chatInfo"></div>
+        <textarea id="chatResult" placeholder="Tempel hasil jawaban AI di sini, lalu Simpan agar muncul di tab Ringkasan & Riwayat."></textarea>
+        <div style="display:flex;gap:6px;margin-top:6px"><button id="chatSave">Simpan hasil</button><button id="chatReveal">Tampilkan file prompt</button></div>
+      </div>
       <div class="ph" style="border-top:1px solid var(--line)">Riwayat rekaman</div>
       <div id="history"></div>
     </div>
@@ -242,7 +254,7 @@ function setStatus(m){ $("#status").textContent = m; }
 function stage(i){ document.querySelectorAll("#stages div").forEach((d,k)=>{ d.className = k<i ? "done" : k===i ? "on" : ""; }); }
 function resetView(){
   segEls.clear(); summaryText = "";
-  $("#transcript").innerHTML = ""; $("#summary").innerHTML = ""; $("#filesCard").hidden = true;
+  $("#transcript").innerHTML = ""; $("#summary").innerHTML = ""; $("#filesCard").hidden = true; $("#chatCard").hidden = true;
   ["#cTopic","#cSofar"].forEach(s=>$(s).textContent="—"); $("#cDomain").textContent=""; $("#cGloss").innerHTML="<span>—</span>"; $("#cMis").textContent="—";
   showTab("T");
 }
@@ -303,7 +315,46 @@ function renderFiles(dir, files){
   $("#filesCard").hidden = false;
   $("#files").innerHTML = files.map(f=>`<a href="/api/recordings/${encodeURIComponent(dir)}/${encodeURIComponent(f)}" target="_blank">${esc(f)}</a>`).join("")
     + `<div><button style="margin-top:6px" onclick="api('/api/open-folder/${encodeURIComponent(dir)}',{})">Buka folder</button></div>`;
+  if (files.some(f => /^transcript/.test(f))) prepareChat(dir);
 }
+
+// ------------------------------------------------------------ kirim ke AI chat (tanpa API)
+let chat = null;   // {dir, text, chars, file, sites}
+async function prepareChat(dir){
+  // Prompt diambil lebih dulu supaya klik tombol bisa langsung menyalin (clipboard butuh fokus halaman ini).
+  const r = await api(`/api/handoff/${encodeURIComponent(dir)}`);
+  if (!r || r.error || !r.lines) { $("#chatCard").hidden = true; return; }
+  chat = {dir, ...r};
+  $("#chatCard").hidden = false; $("#chatResult").value = "";
+  $("#chatInfo").textContent = `${r.lines} baris transkrip · ${r.chars.toLocaleString("id-ID")} karakter. Tersimpan juga sebagai ${r.file}.`
+    + (r.chars > 60000 ? " Cukup panjang: bila ditolak/terpotong, upload file itu ke chat." : "");
+  $("#chatBtns").innerHTML = Object.entries(r.sites).map(([k, s]) => `<button data-site="${k}">${esc(s.name)} ↗</button>`).join("");
+  document.querySelectorAll("#chatBtns button").forEach(b => b.onclick = () => sendToChat(b.dataset.site));
+}
+async function copyText(t){
+  try { await navigator.clipboard.writeText(t); return true; }
+  catch { const ta = document.createElement("textarea"); ta.value = t; document.body.appendChild(ta); ta.select();
+          const ok = document.execCommand("copy"); ta.remove(); return ok; }
+}
+async function sendToChat(site){
+  if (!chat) return;
+  const ok = await copyText(chat.text);
+  window.open(chat.sites[site].url, "_blank", "noopener");
+  setStatus(ok ? `Prompt disalin. Tempel (Ctrl+V) di ${chat.sites[site].name}, kirim, lalu salin jawabannya ke kotak "Kirim ke AI chat".`
+               : `Gagal menyalin otomatis. Upload file ${chat.file} ke ${chat.sites[site].name}.`);
+}
+$("#chatReveal").onclick = () => chat && api(`/api/reveal/${encodeURIComponent(chat.dir)}/${encodeURIComponent(chat.file)}`, {});
+$("#chatSave").onclick = async () => {
+  if (!chat) return;
+  const text = $("#chatResult").value;
+  if (!text.trim()) { setStatus("Tempel dulu hasil dari AI chat."); return; }
+  const r = await api(`/api/handoff/${encodeURIComponent(chat.dir)}/result`, {text});
+  if (r.error) { setStatus("⚠ " + r.error); return; }
+  $("#summary").innerHTML = md(text); showTab("S");
+  setStatus(`Hasil disimpan sebagai ${r.file}.`);
+  const items = await api("/api/recordings"); const it = items.find(i => i.dir === chat.dir);
+  if (it) { $("#files").innerHTML = ""; renderFiles(chat.dir, it.files); }
+};
 
 // ------------------------------------------------------------ riwayat
 async function loadHistory(){
@@ -319,7 +370,7 @@ async function openRecording(i){
   const get = f => fetch(`/api/recordings/${encodeURIComponent(i.dir)}/${f}`).then(r => r.ok ? r.text() : "");
   const tj = await get("transcript.json"); if (tj) JSON.parse(tj).forEach(addSegment);
   const cj = await get("context.json"); if (cj) renderContext(JSON.parse(cj));
-  const sm = await get("summary.md"); if (sm){ $("#summary").innerHTML = md(sm); }
+  const sm = (await get("summary.md")) || (await get("summary_chat.md")); if (sm){ $("#summary").innerHTML = md(sm); }
   renderFiles(i.dir, i.files||[]);
   setStatus(`Membuka rekaman: ${i.name||i.dir}`);
 }
@@ -357,6 +408,10 @@ es.addEventListener("levels", e => {
     if ($("#llmPreset").value === "claude_code") {
       $("#llmBadge").innerHTML = `AI: Claude Code (langganan) · ${esc(c.config.claude_code_model || "sonnet")}`
         + (c.config.claude_code_model_live ? "" : " · konteks live mati");
+      return;
+    }
+    if ($("#llmPreset").value === "manual") {
+      $("#llmBadge").innerHTML = "AI: Manual — tanpa API · setelah Stop kirim ke ChatGPT/Gemini/Claude";
       return;
     }
     if ($("#llmPreset").value === "offline") {

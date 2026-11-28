@@ -23,7 +23,8 @@ DEFAULTS = {
     "language": "auto",            # auto | id | en | ...
     "beam_size": 5,
     # LLM (Claude) untuk deteksi konteks, koreksi, dan ringkasan
-    # Preset biaya: hemat | standar | terbaik (lihat LLM_PRESETS) | offline (Ollama). Isi llm_model_live /
+    # Preset biaya: hemat | standar | terbaik (lihat LLM_PRESETS) | offline (Ollama) | claude_code (langganan)
+    # | manual (tanpa AI; transkrip dikirim sendiri ke ChatGPT/Gemini/Claude gratis). Isi llm_model_live /
     # llm_model_final untuk menimpa model per tahap secara manual.
     "llm_preset": "standar",
     "llm_model_live": "",          # deteksi konteks (live tiap interval + final)
