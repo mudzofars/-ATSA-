@@ -322,12 +322,45 @@ class ClaudeCodeEngine(ClaudeEngine):
         import shutil
 
         self.cfg = cfg
-        self.exe = shutil.which(cfg.get("claude_code_path") or "claude")
+        self.exe = shutil.which(cfg.get("claude_code_path") or "claude") or self._find_claude()
         self.model_final = cfg.get("claude_code_model") or "sonnet"
         self.model_live = cfg.get("claude_code_model_live") or ""
         self.model = f"claude code: {self.model_live or '-'} / {self.model_final}"
         if not self.exe:
-            raise LLMUnavailable("Claude Code CLI (`claude`) tidak ditemukan di PATH")
+            raise LLMUnavailable("Claude Code CLI (`claude`) tidak ditemukan. Install Claude Code lalu login, "
+                                 "atau isi claude_code_path di config.json")
+
+    @staticmethod
+    def _find_claude() -> str | None:
+        """Lokasi umum instalasi Claude Code bila tidak ada di PATH proses ini (mis. dibuka dari shortcut)."""
+        import os
+        from pathlib import Path
+        home = Path.home()
+        for p in (home / ".local" / "bin" / "claude.exe",
+                  Path(os.environ.get("APPDATA", "")) / "npm" / "claude.cmd",
+                  Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "claude" / "claude.exe"):
+            if p.is_file():
+                return str(p)
+        return None
+
+    # Panggilan CLI kadang gagal sesaat (start lambat, jaringan, server sibuk). Ulangi dengan jeda,
+    # kecuali bila kuota langganan habis (percuma diulang).
+    RETRY_WAIT = (5, 20)
+
+    def _retry(self, fn, label: str):
+        import time
+        for attempt in range(len(self.RETRY_WAIT) + 1):
+            try:
+                return fn()
+            except Exception as e:
+                msg = str(e).lower()
+                fatal = any(k in msg for k in ("usage limit", "limit reached", "rate limit", "login", "/login",
+                                               "authenticat", "not logged", "already streamed"))
+                if fatal or attempt == len(self.RETRY_WAIT):
+                    raise
+                wait = self.RETRY_WAIT[attempt]
+                print(f"[claude_code] {label} gagal (percobaan {attempt + 1}): {e}; ulangi dalam {wait} dtk")
+                time.sleep(wait)
 
     def _run(self, args: list[str], system: str, user: str, model: str, timeout: float = 900):
         import os
@@ -350,17 +383,42 @@ class ClaudeCodeEngine(ClaudeEngine):
 
     def _json_call(self, model: str, system: str, user: str, schema: dict, effort: str,
                    max_tokens: int) -> dict:
+        return self._retry(lambda: self._json_once(model, system, user, schema), "panggilan JSON")
+
+    def _json_once(self, model: str, system: str, user: str, schema: dict) -> dict:
+        import subprocess
         p = self._run(["--output-format", "json", "--json-schema", json.dumps(schema)], system, user, model)
-        out, err = p.communicate(user, timeout=900)
+        try:
+            out, err = p.communicate(user, timeout=900)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            raise RuntimeError("Claude Code gagal: tidak menjawab dalam 15 menit")
         try:
             res = json.loads(out)
         except json.JSONDecodeError:
-            raise RuntimeError(f"Claude Code gagal: {(err or out)[:300]}")
+            raise RuntimeError(f"Claude Code gagal (exit {p.returncode}): {(err or out)[:300] or 'tanpa keluaran'}")
         self._check(res)
         data = res.get("structured_output")
         return data if isinstance(data, dict) else json.loads(res["result"])
 
     def _stream_text(self, model: str, system: str, user: str, on_delta: Callable[[str], None]) -> str:
+        sent = [False]
+
+        def delta(t: str) -> None:
+            sent[0] = True
+            on_delta(t)
+
+        def once() -> str:
+            try:
+                return self._stream_once(model, system, user, delta)
+            except Exception as e:
+                # teks yang sudah tampil tidak bisa ditarik lagi: jangan diulang agar tidak dobel
+                if sent[0]:
+                    raise RuntimeError(f"{e} (already streamed)") from e
+                raise
+        return self._retry(once, "ringkasan")
+
+    def _stream_once(self, model: str, system: str, user: str, on_delta: Callable[[str], None]) -> str:
         p = self._run(["--output-format", "stream-json", "--verbose", "--include-partial-messages"],
                       system, user, model)
         p.stdin.write(user)
@@ -381,7 +439,7 @@ class ClaudeCodeEngine(ClaudeEngine):
                 final = ev
         p.wait(timeout=60)
         if not final:
-            raise RuntimeError(f"Claude Code gagal: {p.stderr.read()[:300]}")
+            raise RuntimeError(f"Claude Code gagal (exit {p.returncode}): {p.stderr.read()[:300] or 'tanpa keluaran'}")
         self._check(final)
         text = "".join(parts)
         if not text:  # tanpa partial message: kirim hasil akhir sekaligus
@@ -390,11 +448,126 @@ class ClaudeCodeEngine(ClaudeEngine):
         return text
 
 
+class CodexEngine(ClaudeCodeEngine):
+    """Mode langganan ChatGPT (Plus/Pro): prompt yang sama, dijalankan lewat OpenAI Codex CLI (`codex exec`).
+
+    Memakai login ChatGPT di Codex (`codex login`), bukan API key: OPENAI_API_KEY / CODEX_API_KEY dibuang
+    dari environment proses anak. Sandbox read-only, tanpa web search, config pengguna (MCP dll.) tidak
+    dimuat, sesi tidak disimpan. Prompt dikirim lewat stdin; jawaban akhir dibaca dari --output-last-message.
+    """
+
+    def __init__(self, cfg: dict):
+        import shutil
+
+        self.cfg = cfg
+        self.exe = shutil.which(cfg.get("codex_path") or "codex") or self._find_codex()
+        self.model_final = cfg.get("codex_model") or ""
+        self.model_live = cfg.get("codex_model_live") or ""
+        self.effort = cfg.get("codex_effort") or "low"
+        self.model = f"codex: {self.model_live or '-'} / {self.model_final or 'default'}"
+        if not self.exe:
+            raise LLMUnavailable("Codex CLI (`codex`) tidak ditemukan. Install: npm install -g @openai/codex, "
+                                 "lalu `codex login` dengan akun ChatGPT, atau isi codex_path di config.json")
+
+    @staticmethod
+    def _find_codex() -> str | None:
+        import os
+        from pathlib import Path
+        for p in (Path(os.environ.get("APPDATA", "")) / "npm" / "codex.cmd",
+                  Path.home() / ".local" / "bin" / "codex.exe",
+                  Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "codex" / "codex.exe"):
+            if p.is_file():
+                return str(p)
+        return None
+
+    @staticmethod
+    def _prompt(system: str, user: str, schema: dict | None) -> str:
+        fmt = ("\n\n# FORMAT JAWABAN\nBalas HANYA dengan satu objek JSON valid (tanpa ```), sesuai JSON Schema ini:\n"
+               + json.dumps(schema, ensure_ascii=False)) if schema else ""
+        return (f"# INSTRUKSI\nJangan menjalankan perintah, membaca, atau menulis file apa pun; "
+                f"cukup jawab dari teks di bawah.\n\n{system}{fmt}\n\n# MASUKAN\n{user}")
+
+    def _exec(self, system: str, user: str, model: str, schema: dict | None,
+              on_message: Callable[[str], None] | None = None, timeout: float = 900) -> str:
+        import os
+        import subprocess
+        import tempfile
+        import threading
+        from pathlib import Path
+
+        env = {k: v for k, v in os.environ.items() if k not in ("OPENAI_API_KEY", "CODEX_API_KEY")}
+        fd, out_file = tempfile.mkstemp(prefix="atsa_codex_", suffix=".txt")
+        os.close(fd)
+        model = model or self.model_final
+        cmd = [self.exe, "exec", "Ikuti instruksi pada masukan (stdin) dan jawab sesuai formatnya.",
+               "--json", "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral",
+               "--ignore-user-config", "--color", "never", "-o", out_file,
+               "-c", f'model_reasoning_effort="{self.effort}"', "-c", 'web_search="disabled"',
+               *(["-m", model] if model else [])]
+        p = subprocess.Popen(cmd, cwd=tempfile.gettempdir(), env=env, text=True, encoding="utf-8",
+                             errors="replace", stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        killed = []
+        timer = threading.Timer(timeout, lambda: (killed.append(1), p.kill()))
+        timer.start()
+        last, errors, stderr = "", [], []
+        threading.Thread(target=lambda: stderr.append(p.stderr.read()), daemon=True).start()
+        try:
+            p.stdin.write(self._prompt(system, user, schema))
+            p.stdin.close()
+            for line in p.stdout:
+                try:
+                    ev = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                t = ev.get("type", "")
+                item = ev.get("item") or {}
+                if t == "item.completed" and item.get("type") == "agent_message" and item.get("text"):
+                    last = item["text"]
+                    if on_message:
+                        on_message(last)
+                elif t in ("turn.failed", "error"):
+                    e = ev.get("error") or ev.get("message") or ev
+                    errors.append(e.get("message", str(e)) if isinstance(e, dict) else str(e))
+            p.wait(timeout=60)
+            final = Path(out_file).read_text(encoding="utf-8", errors="replace").strip() or last
+        finally:
+            timer.cancel()
+            Path(out_file).unlink(missing_ok=True)
+        if killed:
+            errors.append(f"tidak menjawab dalam {int(timeout // 60)} menit")
+        if errors or not final:
+            detail = "; ".join(errors) or ("".join(stderr).strip()[-300:]) or "tanpa keluaran"
+            raise RuntimeError(f"Codex gagal (exit {p.returncode}): {detail[:300]}")
+        return final
+
+    @staticmethod
+    def _parse_json(text: str) -> dict:
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError:
+            a, b = text.find("{"), text.rfind("}")
+            if a >= 0 and b > a:
+                return json.loads(text[a:b + 1])
+            raise RuntimeError(f"Codex gagal: jawaban bukan JSON: {text[:200]}")
+
+    def _json_once(self, model: str, system: str, user: str, schema: dict) -> dict:
+        return self._parse_json(self._exec(system, user, model, schema))
+
+    def _stream_once(self, model: str, system: str, user: str, on_delta: Callable[[str], None]) -> str:
+        # Codex exec hanya mengirim pesan utuh (tanpa delta per token): ringkasan tampil sekaligus.
+        text = self._exec(system, user, model, None)
+        on_delta(text)
+        return text
+
+
 def make_engine(cfg: dict) -> ClaudeEngine:
     if cfg.get("llm_preset") == "offline":
         return OllamaEngine(cfg)
     if cfg.get("llm_preset") == "claude_code":
         return ClaudeCodeEngine(cfg)
+    if cfg.get("llm_preset") == "codex":
+        return CodexEngine(cfg)
     return ClaudeEngine(cfg)
 
 

@@ -23,7 +23,7 @@ DEFAULTS = {
     "language": "auto",            # auto | id | en | ...
     "beam_size": 5,
     # LLM (Claude) untuk deteksi konteks, koreksi, dan ringkasan
-    # Preset biaya: hemat | standar | terbaik (lihat LLM_PRESETS) | offline (Ollama) | claude_code (langganan)
+    # Preset biaya: hemat | standar | terbaik (lihat LLM_PRESETS) | offline (Ollama) | claude_code (langganan) | codex (langganan ChatGPT)
     # | manual (tanpa AI; transkrip dikirim sendiri ke ChatGPT/Gemini/Claude gratis). Isi llm_model_live /
     # llm_model_final untuk menimpa model per tahap secara manual.
     "llm_preset": "standar",
@@ -40,6 +40,11 @@ DEFAULTS = {
     "claude_code_path": "claude",
     "claude_code_model": "sonnet",  # alias Claude Code: sonnet | opus | haiku
     "claude_code_model_live": "",   # kosong = konteks live mati (hemat kuota langganan)
+    # Mode langganan ChatGPT (llm_preset = "codex"): lewat OpenAI Codex CLI, tanpa API key
+    "codex_path": "codex",
+    "codex_model": "",              # kosong = model bawaan Codex untuk akun ChatGPT
+    "codex_model_live": "",         # kosong = konteks live mati (hemat kuota langganan)
+    "codex_effort": "low",          # model_reasoning_effort: low | medium | high
 }
 
 # (model konteks live, model koreksi + ringkasan). Harga per juta token input/output:

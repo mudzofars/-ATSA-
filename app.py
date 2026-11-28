@@ -11,13 +11,15 @@ import subprocess
 import os
 import queue
 import threading
+import time
+import traceback
 import webbrowser
 
 from pathlib import Path
 
 from flask import Flask, Response, abort, jsonify, request, send_from_directory
 
-from atsa.config import RECORDINGS_DIR, WEB_DIR, load_config, load_env_file, save_config
+from atsa.config import RECORDINGS_DIR, ROOT, WEB_DIR, load_config, load_env_file, save_config
 from atsa.session import RecordingSession
 from atsa.sources import list_sources
 
@@ -28,6 +30,19 @@ app = Flask(__name__, static_folder=None)
 _clients: list[queue.Queue] = []
 _clients_lock = threading.Lock()
 _session: RecordingSession | None = None
+_reprocessing: set[str] = set()
+LOG_FILE = ROOT / "atsa.log"
+
+
+def log(line: str) -> None:
+    """Catat ke atsa.log (status, error, traceback) agar kegagalan bisa ditelusuri setelahnya."""
+    try:
+        if LOG_FILE.exists() and LOG_FILE.stat().st_size > 2_000_000:
+            LOG_FILE.replace(LOG_FILE.with_suffix(".log.1"))
+        with LOG_FILE.open("a", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {line}\n")
+    except OSError:
+        pass
 
 
 def emit(event: str, data: dict) -> None:
@@ -40,6 +55,9 @@ def emit(event: str, data: dict) -> None:
                 pass
     if event in ("status", "error"):
         print(f"[{event}] {data.get('message')}")
+        log(f"[{event}] {data.get('message')}")
+    elif event in ("state", "stage", "done"):
+        log(f"[{event}] {json.dumps(data, ensure_ascii=False)[:300]}")
 
 
 # ------------------------------------------------------------------ halaman
@@ -92,10 +110,12 @@ def api_start():
         if body.get(k):
             cfg[k] = body[k]
     try:
+        log(f"[start] preset={cfg.get('llm_preset')} whisper={cfg.get('whisper_model')} sources={len(sources)}")
         _session = RecordingSession(cfg, sources, body.get("name", ""), body.get("hint", ""), emit)
         _session.start()
     except Exception as e:
         _session = None
+        log("[start gagal] " + traceback.format_exc())
         return jsonify({"error": str(e)}), 500
     return jsonify({"ok": True, "dir": _session.dir.name})
 
@@ -212,6 +232,33 @@ def api_reveal(dirname, fname):
     if f.parent != folder or not f.exists():
         abort(404)
     subprocess.Popen(["explorer", "/select,", str(f)])
+    return jsonify({"ok": True})
+
+
+@app.post("/api/reprocess/<dirname>")
+def api_reprocess(dirname):
+    """Jalankan ulang konteks + koreksi + ringkasan pada rekaman tersimpan (mis. setelah AI gagal)."""
+    from atsa.session import reprocess
+    folder = _rec_folder(dirname)
+    if not (folder / "transcript_raw.json").exists():
+        return jsonify({"error": "Rekaman ini belum punya transkrip."}), 400
+    if (_session and _session.state in ("recording", "paused", "processing")) or _reprocessing:
+        return jsonify({"error": "Masih ada proses yang berjalan."}), 409
+    cfg = dict(CFG)
+    preset = (request.get_json(silent=True) or {}).get("llm_preset")
+    if preset:
+        cfg["llm_preset"] = preset
+    if cfg.get("llm_preset") == "manual":
+        return jsonify({"error": "Preset Manual tidak memakai AI. Pilih preset lain, atau pakai tombol AI chat."}), 400
+
+    def job():
+        _reprocessing.add(dirname)
+        try:
+            reprocess(folder, cfg, emit)
+        finally:
+            _reprocessing.discard(dirname)
+    log(f"[reprocess] {dirname} preset={cfg.get('llm_preset')}")
+    threading.Thread(target=job, daemon=True, name="reprocess").start()
     return jsonify({"ok": True})
 
 

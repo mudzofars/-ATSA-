@@ -46,6 +46,7 @@ class RecordingSession:
         self._ctx_busy = False
         self._ctx_stop = threading.Event()
 
+        self.llm_error = ""
         try:
             if self.cfg.get("llm_preset") == "manual":
                 # Mode manual: tanpa API sama sekali; hasil transkrip dikirim sendiri ke AI chat gratis.
@@ -55,7 +56,9 @@ class RecordingSession:
                 self.llm: ClaudeEngine | None = make_engine(self.cfg)
         except LLMUnavailable as e:
             self.llm = None
-            self.emit("status", {"message": f"AI tidak aktif: {e}"})
+            self.llm_error = f"AI tidak aktif: {e}"
+            self.emit("status", {"message": f"⚠ {self.llm_error}. Rekaman & transkrip tetap jalan; "
+                                            "setelah selesai bisa klik 'Proses ulang AI'."})
 
         self.transcriber = LiveTranscriber(self.cfg, self._on_segment, lambda m: self.emit("status", {"message": m}))
         if self.hint:
@@ -149,39 +152,9 @@ class RecordingSession:
             segments = [s.to_dict() for s in self.transcriber.segments]
             self._write_json("transcript_raw.json", segments)
 
-            corrections: list[dict] = []
-            if self.llm and segments:
-                self.emit("stage", {"stage": "context"})
-                self.emit("status", {"message": "Mendeteksi konteks final & mengoreksi salah dengar..."})
-                try:
-                    full_tail = "\n".join(f"[{fmt_ts(s['start'])}] {s['text']}" for s in segments[-200:])
-                    self.context = self.llm.detect_context(full_tail, self.context or None, self.hint)
-                    self.emit("context", self.context)
-                    raw_corr = self.llm.correct(segments, self.context, self.hint)
-                    segments, corrections = apply_corrections(segments, raw_corr)
-                    self.emit("corrections", {"items": corrections, "segments": segments})
-                except Exception as e:
-                    self.emit("status", {"message": f"Koreksi gagal, memakai transkrip mentah: {e}"})
-
-            self._write_json("transcript.json", segments)
-            self._write_json("corrections.json", corrections)
-            self._write_json("context.json", self.context)
-            text_lines = [f"[{fmt_ts(s['start'])}] {s.get('corrected') or s['text']}" for s in segments]
-            (self.dir / "transcript.txt").write_text("\n".join(text_lines), encoding="utf-8")
-            self._write_srt(segments)
-
-            summary = ""
-            if self.llm and segments:
-                self.emit("stage", {"stage": "summary"})
-                self.emit("status", {"message": "Membuat ringkasan..."})
-                try:
-                    summary = self.llm.summarize("\n".join(text_lines), self.context, self.hint,
-                                                 self.cfg.get("summary_language", "Indonesia"),
-                                                 lambda d: self.emit("summary_delta", {"text": d}))
-                    (self.dir / "summary.md").write_text(summary, encoding="utf-8")
-                except Exception as e:
-                    self.emit("status", {"message": f"Ringkasan gagal: {e}"})
-            elif not segments:
+            segments, corrections, self.context, summary, llm_error = run_ai(
+                self.llm, self.dir, segments, self.context, self.hint, self.cfg, self.emit)
+            if not segments:
                 self.emit("status", {"message": "Tidak ada ucapan yang terdeteksi dalam rekaman."})
 
             meta = {
@@ -193,6 +166,8 @@ class RecordingSession:
                 "llm_model_final": self.llm.model_final if self.llm else None,
                 "segments": len(segments), "corrections": len(corrections),
                 "topic": self.context.get("topic", ""),
+                "llm_preset": self.cfg.get("llm_preset"),
+                "llm_error": llm_error or self.llm_error,
             }
             self._write_json("session.json", meta)
             self.state = "done"
@@ -205,10 +180,88 @@ class RecordingSession:
             self.emit("state", {"state": self.state})
 
     def _write_json(self, name: str, data) -> None:
-        (self.dir / name).write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+        _write_json(self.dir, name, data)
 
-    def _write_srt(self, segments: list[dict]) -> None:
-        out = []
-        for i, s in enumerate(segments, 1):
-            out.append(f"{i}\n{fmt_ts(s['start'], True)} --> {fmt_ts(s['end'], True)}\n{s.get('corrected') or s['text']}\n")
-        (self.dir / "transcript.srt").write_text("\n".join(out), encoding="utf-8")
+
+def _write_json(folder: Path, name: str, data) -> None:
+    (folder / name).write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+def write_transcripts(folder: Path, segments: list[dict]) -> list[str]:
+    """transcript.json/.txt/.srt dari segmen (memakai teks koreksi bila ada). Kembalikan baris teks."""
+    _write_json(folder, "transcript.json", segments)
+    lines = [f"[{fmt_ts(s['start'])}] {s.get('corrected') or s['text']}" for s in segments]
+    (folder / "transcript.txt").write_text("\n".join(lines), encoding="utf-8")
+    srt = [f"{i}\n{fmt_ts(s['start'], True)} --> {fmt_ts(s['end'], True)}\n{s.get('corrected') or s['text']}\n"
+           for i, s in enumerate(segments, 1)]
+    (folder / "transcript.srt").write_text("\n".join(srt), encoding="utf-8")
+    return lines
+
+
+def run_ai(llm, folder: Path, segments: list[dict], context: dict, hint: str, cfg: dict,
+           emit: Callable[[str, dict], None]):
+    """Konteks final -> koreksi -> tulis transkrip -> ringkasan. Tiap tahap berdiri sendiri: bila satu
+    gagal, tahap berikutnya tetap dicoba. Kembalikan (segments, corrections, context, summary, error)."""
+    corrections: list[dict] = []
+    errors: list[str] = []
+    if llm and segments:
+        emit("stage", {"stage": "context"})
+        emit("status", {"message": "Mendeteksi konteks final & mengoreksi salah dengar..."})
+        try:
+            full_tail = "\n".join(f"[{fmt_ts(s['start'])}] {s['text']}" for s in segments[-200:])
+            context = llm.detect_context(full_tail, context or None, hint)
+            emit("context", context)
+        except Exception as e:
+            errors.append(f"Deteksi konteks gagal: {e}")
+            emit("status", {"message": f"⚠ {errors[-1]}"})
+        try:
+            raw_corr = llm.correct(segments, context, hint)
+            segments, corrections = apply_corrections(segments, raw_corr)
+            emit("corrections", {"items": corrections, "segments": segments})
+        except Exception as e:
+            errors.append(f"Koreksi gagal, memakai transkrip mentah: {e}")
+            emit("status", {"message": f"⚠ {errors[-1]}"})
+
+    _write_json(folder, "corrections.json", corrections)
+    _write_json(folder, "context.json", context)
+    text_lines = write_transcripts(folder, segments)
+
+    summary = ""
+    if llm and segments:
+        emit("stage", {"stage": "summary"})
+        emit("status", {"message": "Membuat ringkasan..."})
+        try:
+            summary = llm.summarize("\n".join(text_lines), context, hint, cfg.get("summary_language", "Indonesia"),
+                                    lambda d: emit("summary_delta", {"text": d}))
+            (folder / "summary.md").write_text(summary, encoding="utf-8")
+        except Exception as e:
+            errors.append(f"Ringkasan gagal: {e}")
+            emit("status", {"message": f"⚠ {errors[-1]}"})
+    if errors:
+        emit("status", {"message": "Sebagian proses AI gagal. Klik 'Proses ulang AI' untuk mencoba lagi."})
+    return segments, corrections, context, summary, "; ".join(errors)
+
+
+def reprocess(folder: Path, cfg: dict, emit: Callable[[str, dict], None]) -> None:
+    """Jalankan ulang tahap AI pada rekaman tersimpan (dari transcript_raw.json)."""
+    try:
+        segments = json.loads((folder / "transcript_raw.json").read_text(encoding="utf-8"))
+        meta_f = folder / "session.json"
+        meta = json.loads(meta_f.read_text(encoding="utf-8")) if meta_f.exists() else {}
+        llm = make_engine(cfg)
+        emit("state", {"state": "processing", "dir": folder.name})
+        emit("status", {"message": f"Memproses ulang dengan AI ({cfg.get('llm_preset')})..."})
+        segments, corrections, context, summary, err = run_ai(
+            llm, folder, segments, {}, meta.get("hint", ""), cfg, emit)
+        meta.update({"llm_model_live": llm.model_live, "llm_model_final": llm.model_final,
+                     "llm_preset": cfg.get("llm_preset"), "corrections": len(corrections),
+                     "topic": context.get("topic", ""), "llm_error": err})
+        _write_json(folder, "session.json", meta)
+        emit("stage", {"stage": "done"})
+        emit("done", {"dir": folder.name, "meta": meta, "has_summary": bool(summary)})
+    except LLMUnavailable as e:
+        emit("error", {"message": f"AI tidak aktif: {e}"})
+    except Exception as e:
+        emit("error", {"message": f"Proses ulang gagal: {e}"})
+    finally:
+        emit("state", {"state": "done"})

@@ -125,6 +125,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
         <option value="standar">AI: Standar — Haiku + Sonnet (±$0,5/jam)</option>
         <option value="terbaik">AI: Terbaik — Sonnet + Opus (±$2/jam)</option>
         <option value="claude_code">AI: Claude Code — langganan Pro (tanpa API)</option>
+        <option value="codex">AI: Codex — langganan ChatGPT Plus (tanpa API)</option>
         <option value="offline">AI: Offline — model lokal Ollama (gratis)</option>
         <option value="manual">AI: Manual — kirim ke ChatGPT/Gemini/Claude (gratis, tanpa API)</option>
       </select>
@@ -314,8 +315,18 @@ $("#tabT").onclick = () => showTab("T"); $("#tabS").onclick = () => showTab("S")
 function renderFiles(dir, files){
   $("#filesCard").hidden = false;
   $("#files").innerHTML = files.map(f=>`<a href="/api/recordings/${encodeURIComponent(dir)}/${encodeURIComponent(f)}" target="_blank">${esc(f)}</a>`).join("")
-    + `<div><button style="margin-top:6px" onclick="api('/api/open-folder/${encodeURIComponent(dir)}',{})">Buka folder</button></div>`;
+    + `<div style="display:flex;gap:6px;margin-top:6px"><button onclick="api('/api/open-folder/${encodeURIComponent(dir)}',{})">Buka folder</button>`
+    + (files.includes("transcript_raw.json") ? `<button onclick="reprocessAI('${esc(dir)}')" title="Ulangi konteks, koreksi, dan ringkasan dengan preset AI yang dipilih">Proses ulang AI</button>` : "")
+    + `</div>`;
   if (files.some(f => /^transcript/.test(f))) prepareChat(dir);
+}
+
+async function reprocessAI(dir){
+  const preset = $("#llmPreset").value;
+  if (preset === "manual") { setStatus("Pilih preset AI selain Manual di dropdown, lalu klik Proses ulang AI."); return; }
+  const r = await api(`/api/reprocess/${encodeURIComponent(dir)}`, {llm_preset: preset});
+  if (r.error) { setStatus("⚠ " + r.error); return; }
+  currentDir = dir; summaryText = ""; $("#summary").innerHTML = ""; showTab("S"); stage(1);
 }
 
 // ------------------------------------------------------------ kirim ke AI chat (tanpa API)
@@ -408,6 +419,11 @@ es.addEventListener("levels", e => {
     if ($("#llmPreset").value === "claude_code") {
       $("#llmBadge").innerHTML = `AI: Claude Code (langganan) · ${esc(c.config.claude_code_model || "sonnet")}`
         + (c.config.claude_code_model_live ? "" : " · konteks live mati");
+      return;
+    }
+    if ($("#llmPreset").value === "codex") {
+      $("#llmBadge").innerHTML = `AI: Codex (langganan ChatGPT) · ${esc(c.config.codex_model || "model bawaan")}`
+        + (c.config.codex_model_live ? "" : " · konteks live mati");
       return;
     }
     if ($("#llmPreset").value === "manual") {
