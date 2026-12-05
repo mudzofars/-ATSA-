@@ -10,6 +10,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
+from . import vocab
 from .capture import Mixer, MicSource, ProcessLoopbackSource, Source
 from .config import RECORDINGS_DIR
 from .llm import ClaudeEngine, LLMUnavailable, apply_corrections, make_engine
@@ -130,7 +131,7 @@ class RecordingSession:
             segs = self.transcriber.segments
             self._ctx_seg_mark = len(segs)
             tail = "\n".join(f"[{fmt_ts(s.start)}] {s.text}" for s in segs[-60:])
-            ctx = self.llm.detect_context(tail, self.context or None, self.hint)
+            ctx = self.llm.detect_context(tail, self.context or None, vocab.with_hint(self.hint))
             self.context = ctx
             self.transcriber.set_context(ctx.get("topic", ""), ctx.get("glossary", []))
             self.emit("context", ctx)
@@ -139,6 +140,14 @@ class RecordingSession:
         finally:
             self._ctx_last = time.time()
             self._ctx_busy = False
+
+    def teach(self, item: dict) -> int:
+        """Koreksi dari pengguna saat live: terapkan ke segmen lama & berikutnya, dan ke Whisper."""
+        self.transcriber.set_vocab(vocab.load())
+        changed = self.transcriber.relabel([item])
+        for s in changed:
+            self.emit("segment", s.to_dict())
+        return len(changed)
 
     # ----------------------------------------------------------------- akhir
     def _finalize(self) -> None:
@@ -153,7 +162,7 @@ class RecordingSession:
             self._write_json("transcript_raw.json", segments)
 
             segments, corrections, self.context, summary, llm_error = run_ai(
-                self.llm, self.dir, segments, self.context, self.hint, self.cfg, self.emit)
+                self.llm, self.dir, segments, self.context, vocab.with_hint(self.hint), self.cfg, self.emit)
             if not segments:
                 self.emit("status", {"message": "Tidak ada ucapan yang terdeteksi dalam rekaman."})
 
@@ -217,6 +226,9 @@ def run_ai(llm, folder: Path, segments: list[dict], context: dict, hint: str, cf
         try:
             raw_corr = llm.correct(segments, context, hint)
             segments, corrections = apply_corrections(segments, raw_corr)
+            for s in segments:   # kamus pengguna selalu menang atas usulan AI
+                if s.get("corrected"):
+                    s["corrected"] = vocab.apply(s["corrected"])
             emit("corrections", {"items": corrections, "segments": segments})
         except Exception as e:
             errors.append(f"Koreksi gagal, memakai transkrip mentah: {e}")
@@ -242,17 +254,37 @@ def run_ai(llm, folder: Path, segments: list[dict], context: dict, hint: str, cf
     return segments, corrections, context, summary, "; ".join(errors)
 
 
+def teach_saved(folder: Path, item: dict) -> list[dict]:
+    """Terapkan satu koreksi kamus ke rekaman tersimpan (transcript.json/.txt/.srt)."""
+    f = folder / "transcript.json"
+    segments = json.loads(f.read_text(encoding="utf-8"))
+    changed = 0
+    for s in segments:
+        for k in ("text", "corrected"):
+            if s.get(k):
+                new = vocab.apply(s[k], [item])
+                if new != s[k]:
+                    s[k] = new
+                    changed += 1
+    if changed:
+        write_transcripts(folder, segments)
+    return segments
+
+
 def reprocess(folder: Path, cfg: dict, emit: Callable[[str, dict], None]) -> None:
     """Jalankan ulang tahap AI pada rekaman tersimpan (dari transcript_raw.json)."""
     try:
         segments = json.loads((folder / "transcript_raw.json").read_text(encoding="utf-8"))
+        items = vocab.load()
+        for s in segments:
+            s["text"] = vocab.apply(s["text"], items)
         meta_f = folder / "session.json"
         meta = json.loads(meta_f.read_text(encoding="utf-8")) if meta_f.exists() else {}
         llm = make_engine(cfg)
         emit("state", {"state": "processing", "dir": folder.name})
         emit("status", {"message": f"Memproses ulang dengan AI ({cfg.get('llm_preset')})..."})
         segments, corrections, context, summary, err = run_ai(
-            llm, folder, segments, {}, meta.get("hint", ""), cfg, emit)
+            llm, folder, segments, {}, vocab.with_hint(meta.get("hint", ""), items), cfg, emit)
         meta.update({"llm_model_live": llm.model_live, "llm_model_final": llm.model_final,
                      "llm_preset": cfg.get("llm_preset"), "corrections": len(corrections),
                      "topic": context.get("topic", ""), "llm_error": err})

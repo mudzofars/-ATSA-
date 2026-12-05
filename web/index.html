@@ -11,7 +11,9 @@
 }
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 "Segoe UI",system-ui,sans-serif;height:100vh;display:flex;flex-direction:column}
-header{display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+header{display:flex;align-items:center;gap:6px 12px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel);flex-wrap:wrap;min-width:0}
+header h1{white-space:nowrap}
+#llmBadge{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:0 1 auto}
 header h1{font-size:16px;margin:0;font-weight:600;letter-spacing:.3px}
 header h1 .sub{font-size:11px;font-weight:400;color:var(--muted);letter-spacing:0;margin-left:6px}
 header .dot{width:10px;height:10px;border-radius:50%;background:var(--muted)}
@@ -21,9 +23,24 @@ header .spacer{flex:1}
 header a{color:var(--muted);text-decoration:none;font-size:13px}
 header a:hover{color:var(--text)}
 @keyframes blink{50%{opacity:.35}}
-main{flex:1;display:grid;grid-template-columns:330px 1fr 320px;min-height:0}
-section{border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
-section:last-child{border-right:0}
+/* Tata letak: 3 kolom yang bisa digeser (lebar ≥1100), 2 kolom (760–1099), 1 kolom (<760) */
+main{flex:1;display:grid;min-height:0;--lw:320px;--rw:300px;
+  grid-template-columns:var(--lw) 6px minmax(0,1fr) 6px var(--rw);grid-template-rows:minmax(0,1fr);
+  grid-template-areas:"left sl mid sr right"}
+#pLeft{grid-area:left}#pMid{grid-area:mid}#pRight{grid-area:right}
+#splitL{grid-area:sl}#splitR{grid-area:sr}
+section{display:flex;flex-direction:column;min-height:0;min-width:0}
+#pLeft{overflow-y:auto}
+#pLeft #sources{flex:1 1 auto;min-height:120px}
+.split{background:var(--line);cursor:col-resize;position:relative;touch-action:none}
+.split::after{content:"";position:absolute;inset:0 -4px}
+.split:hover,.split.drag{background:var(--accent)}
+body.hideL main{--lw:0px}body.hideL #pLeft,body.hideL #splitL{display:none}
+body.hideR main{--rw:0px}body.hideR #pRight,body.hideR #splitR{display:none}
+.ph .mini{padding:1px 7px;font-size:12px;line-height:18px;text-transform:none;letter-spacing:0}
+.show-side{display:none}
+body.hideL #showL,body.hideR #showR{display:inline-block}
+.seldrag{user-select:none;cursor:col-resize}
 .ph{padding:10px 14px;border-bottom:1px solid var(--line);font-size:12px;text-transform:uppercase;letter-spacing:.8px;color:var(--muted);display:flex;align-items:center;gap:8px}
 .ph .spacer{flex:1}
 .scroll{overflow:auto;flex:1;min-height:0}
@@ -41,18 +58,36 @@ input[type=range]{width:90px;accent-color:var(--accent)}
 input[type=text],select,textarea{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:6px;padding:7px 9px;font:inherit;width:100%}
 textarea{resize:vertical;min-height:54px}
 .form{padding:12px 14px;display:grid;gap:8px;border-top:1px solid var(--line)}
-.form .row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.form .row{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
 .form small{color:var(--muted)}
 button{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:7px 12px;font:inherit;cursor:pointer}
 button:hover{border-color:var(--accent)}
 button:disabled{opacity:.45;cursor:not-allowed}
-.big{display:flex;gap:8px;padding:12px 14px;border-top:1px solid var(--line);align-items:center}
+.big{display:flex;gap:8px;padding:12px 14px;border-top:1px solid var(--line);align-items:center;position:sticky;bottom:0;background:var(--panel);z-index:2}
 .btn-rec{background:var(--rec);border-color:var(--rec);color:#fff;font-weight:600;flex:1;padding:10px}
 .btn-rec.stop{background:#2a2f3a;border-color:var(--rec);color:var(--rec)}
 .timer{font:600 20px/1 Consolas,monospace;min-width:84px;text-align:right}
 #master{height:8px;margin:0 14px 10px;flex:none}
-@media (max-width:1100px){main{grid-template-columns:290px 1fr 250px}}
-@media (max-width:860px){body{height:auto}main{grid-template-columns:1fr}section{border-right:0;border-bottom:1px solid var(--line)}.scroll{max-height:60vh}}
+#pLeft{background:var(--bg)}
+@media (max-width:1180px){header h1 .sub{display:none}}
+@media (max-width:1099px){
+  main{grid-template-columns:var(--lw) 6px minmax(0,1fr);grid-template-rows:minmax(0,1.25fr) minmax(0,1fr);
+    grid-template-areas:"left sl mid" "right sl mid"}
+  #splitR,#hideR,#showR{display:none!important}
+  #pRight{border-top:1px solid var(--line)}
+  body.hideR main{--rw:300px}body.hideR #pRight{display:flex}
+  body.hideL main{grid-template-rows:0 minmax(0,1fr)}body.hideL #pRight{display:none}
+}
+@media (max-width:759px){
+  body{height:auto;min-height:100vh}
+  main{display:flex;flex-direction:column}
+  .split,.ph .mini.side{display:none!important}
+  body.hideL #pLeft,body.hideR #pRight{display:flex}
+  section{border-bottom:1px solid var(--line)}
+  #pMid{order:-1;height:72vh}
+  #pLeft{overflow:visible}#pLeft #sources{max-height:40vh}
+  #pRight .scroll{max-height:none}
+}
 .transcript{padding:12px 18px}
 .seg{display:grid;grid-template-columns:58px 1fr;gap:10px;padding:5px 0;animation:fadein .35s}
 .seg .ts{color:var(--muted);font:12px Consolas,monospace;padding-top:2px}
@@ -91,6 +126,23 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .chat button{flex:1;min-width:80px}
 .chat-note{font-size:12px;color:var(--muted);margin:4px 0}
 #chatResult{min-height:70px;font-size:12px;margin-top:4px}
+/* koreksi istilah (kamus pribadi) */
+.seg .tx{cursor:text}
+.seg .tx mark{cursor:pointer}
+#fixBtn{position:fixed;z-index:20;display:none;padding:3px 9px;font-size:12px;background:var(--accent);border-color:var(--accent);color:#fff;border-radius:14px;box-shadow:0 4px 14px #0008}
+#fixPop{position:fixed;z-index:21;display:none;width:min(320px,calc(100vw - 24px));background:var(--panel);border:1px solid var(--accent);border-radius:10px;padding:12px;box-shadow:0 10px 30px #000a}
+#fixPop label{display:block;font-size:11px;color:var(--muted);margin:6px 0 3px;text-transform:uppercase;letter-spacing:.5px}
+#fixPop .act{display:flex;gap:6px;margin-top:10px}
+#fixPop .act button:first-child{flex:1;background:var(--accent);border-color:var(--accent);color:#fff}
+#fixPop small{display:block;color:var(--muted);margin-top:8px;font-size:11px}
+.vocab{display:flex;flex-direction:column;gap:4px;max-height:180px;overflow:auto;font-size:13px}
+.vocab div{display:flex;align-items:center;gap:6px}
+.vocab div span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vocab s{color:var(--muted)}
+.vocab button{padding:0 7px;font-size:12px;line-height:18px}
+.vadd{display:flex;gap:6px;margin-top:8px}
+.vadd button{white-space:nowrap}
+#cMis button{padding:0 6px;font-size:11px;line-height:16px;margin-left:6px}
 </style>
 </head>
 <body>
@@ -104,19 +156,19 @@ button:disabled{opacity:.45;cursor:not-allowed}
 
 <main>
   <!-- KIRI: sumber audio -->
-  <section>
-    <div class="ph">Sumber audio <div class="spacer"></div><button id="refresh" title="Muat ulang daftar">↻</button></div>
+  <section id="pLeft">
+    <div class="ph">Sumber audio <div class="spacer"></div><button id="refresh" title="Muat ulang daftar">↻</button><button class="mini side" id="hideL" title="Sembunyikan panel ini (transkrip jadi lebih lebar)">⟨</button></div>
     <div class="scroll" id="sources"><div class="empty">Memuat...</div></div>
     <div class="form">
       <input type="text" id="name" placeholder="Nama sesi (mis. Rapat Mingguan)">
       <textarea id="hint" placeholder="Petunjuk konteks (opsional): topik, nama peserta, istilah khusus. Membantu AI tidak salah dengar."></textarea>
       <div class="row">
         <select id="language" title="Bahasa">
-          <option value="auto">Bahasa: otomatis</option><option value="id">Indonesia</option><option value="en">English</option>
+          <option value="auto">Bahasa: auto</option><option value="id">Indonesia</option><option value="en">English</option>
           <option value="ms">Melayu</option><option value="jv">Jawa</option><option value="ja">日本語</option><option value="zh">中文</option>
         </select>
         <select id="model" title="Model Whisper">
-          <option value="auto">Whisper: otomatis</option><option value="large-v3-turbo">large-v3-turbo</option>
+          <option value="auto">Whisper: auto</option><option value="large-v3-turbo">large-v3-turbo</option>
           <option value="large-v3">large-v3</option><option value="medium">medium</option><option value="small">small</option><option value="base">base</option>
         </select>
       </div>
@@ -138,11 +190,15 @@ button:disabled{opacity:.45;cursor:not-allowed}
     </div>
   </section>
 
+  <div class="split" id="splitL" title="Geser untuk mengubah lebar · klik dua kali untuk reset"></div>
+
   <!-- TENGAH: transkrip live + ringkasan -->
-  <section>
+  <section id="pMid">
     <div class="ph">
+      <button class="mini side show-side" id="showL" title="Tampilkan panel sumber audio">☰ Sumber</button>
       <span id="midTitle">Transkrip live</span><div class="spacer"></div>
       <div class="tabs"><button id="tabT" class="on">Transkrip</button><button id="tabS">Ringkasan</button></div>
+      <button class="mini side show-side" id="showR" title="Tampilkan panel konteks">Konteks ☰</button>
     </div>
     <div class="stages" id="stages" title="Rekam → Transkrip → Konteks & Koreksi → Ringkasan"><div></div><div></div><div></div><div></div></div>
     <div class="scroll" id="mid">
@@ -152,14 +208,21 @@ button:disabled{opacity:.45;cursor:not-allowed}
     <div class="status" id="status">Siap.</div>
   </section>
 
+  <div class="split" id="splitR" title="Geser untuk mengubah lebar · klik dua kali untuk reset"></div>
+
   <!-- KANAN: konteks + riwayat -->
-  <section>
-    <div class="ph">Konteks terdeteksi</div>
+  <section id="pRight">
+    <div class="ph">Konteks terdeteksi<div class="spacer"></div><button class="mini side" id="hideR" title="Sembunyikan panel ini (transkrip jadi lebih lebar)">⟩</button></div>
     <div class="scroll">
       <div class="card"><h3>Topik</h3><div class="v" id="cTopic">—</div><div class="mh" id="cDomain"></div></div>
       <div class="card"><h3>Ringkasan berjalan</h3><div class="v" id="cSofar" style="font-size:13px">—</div></div>
       <div class="card"><h3>Glosarium (dipakai Whisper)</h3><div class="chips" id="cGloss"><span>—</span></div></div>
       <div class="card"><h3>Kemungkinan salah dengar</h3><div id="cMis" class="mh">—</div></div>
+      <div class="card"><h3>Kamus pribadi</h3>
+        <div class="mh" style="margin-bottom:6px">Salah dengar? Blok teksnya di transkrip lalu klik <b style="color:var(--accent)">✎ Koreksi</b>. Koreksi dipakai Whisper &amp; AI di semua rekaman berikutnya.</div>
+        <div class="vocab" id="vocab"></div>
+        <div class="vadd"><input type="text" id="vocabNew" placeholder="istilah, atau salah = benar"><button id="vocabAdd">Tambah</button></div>
+      </div>
       <div class="card" id="filesCard" hidden><h3>File hasil</h3><div class="files" id="files"></div></div>
       <div class="card" id="chatCard" hidden><h3>Kirim ke AI chat (gratis)</h3>
         <div class="chat-note">Klik salah satu: prompt + transkrip disalin, lalu situsnya dibuka. Tempel (Ctrl+V) di chat dan kirim.</div>
@@ -173,6 +236,14 @@ button:disabled{opacity:.45;cursor:not-allowed}
     </div>
   </section>
 </main>
+
+<button id="fixBtn">✎ Koreksi</button>
+<div id="fixPop" role="dialog" aria-label="Koreksi istilah">
+  <label for="fixWrong">Terdengar / tertulis</label><input type="text" id="fixWrong">
+  <label for="fixRight">Seharusnya</label><input type="text" id="fixRight" placeholder="ejaan yang benar">
+  <div class="act"><button id="fixSave">Simpan &amp; terapkan</button><button id="fixCancel">Batal</button></div>
+  <small>Disimpan di kamus pribadi: transkrip ini langsung diperbaiki, dan Whisper serta AI memakai ejaan ini ke depannya.</small>
+</div>
 
 <script>
 const $ = s => document.querySelector(s);
@@ -282,7 +353,8 @@ function renderContext(c){
   $("#cDomain").textContent = [c.setting, c.domain, c.language && ("bahasa: "+c.language)].filter(Boolean).join(" · ");
   $("#cSofar").textContent = c.summary_so_far || "—";
   $("#cGloss").innerHTML = (c.glossary||[]).map(g=>`<span>${esc(g)}</span>`).join("") || "<span>—</span>";
-  $("#cMis").innerHTML = (c.suspected_mishearings||[]).map(m=>`<div><b>${esc(m.heard)}</b> → <i>${esc(m.meant)}</i></div>`).join("") || "—";
+  $("#cMis").innerHTML = (c.suspected_mishearings||[]).map((m,k)=>`<div><b>${esc(m.heard)}</b> → <i>${esc(m.meant)}</i><button data-k="${k}" title="Benar: simpan ke kamus pribadi & perbaiki transkrip">✓</button></div>`).join("") || "—";
+  document.querySelectorAll("#cMis button").forEach(b => b.onclick = () => { const m = c.suspected_mishearings[+b.dataset.k]; teach(m.heard, m.meant); b.disabled = true; });
 }
 
 // ------------------------------------------------------------ markdown mini
@@ -386,6 +458,91 @@ async function openRecording(i){
   setStatus(`Membuka rekaman: ${i.name||i.dir}`);
 }
 
+// ------------------------------------------------------------ koreksi istilah → kamus pribadi
+let vocabItems = [];
+function renderVocab(items){
+  vocabItems = items || [];
+  $("#vocab").innerHTML = vocabItems.slice().reverse().map((v, k) => `<div><span title="${esc(v.wrong ? v.wrong+" → "+v.right : v.right)}">${v.wrong ? `<s>${esc(v.wrong)}</s> → ` : ""}<b>${esc(v.right)}</b></span><button data-k="${vocabItems.length-1-k}" title="Hapus dari kamus">×</button></div>`).join("")
+    || '<div class="mh">Belum ada. Contoh: <s>eich ji ai</s> → <b>HGI</b></div>';
+  document.querySelectorAll("#vocab button").forEach(b => b.onclick = async () => {
+    const v = vocabItems[+b.dataset.k]; const r = await api("/api/vocab/delete", {wrong:v.wrong, right:v.right}); renderVocab(r.items);
+  });
+}
+async function teach(wrong, right){
+  const r = await api("/api/vocab", {wrong, right, dir: state==="recording"||state==="paused"||state==="processing" ? null : currentDir});
+  if (r.error){ setStatus("⚠ " + r.error); return false; }
+  renderVocab(r.items);
+  if (r.segments) { r.segments.forEach(addSegment); }
+  const n = r.changed || (r.segments ? r.segments.filter(s => (s.corrected||s.text).includes(right)).length : 0);
+  setStatus(wrong ? `Kamus: "${wrong}" → "${right}" disimpan${n ? ` · ${n} segmen diperbaiki` : ""}. Berlaku juga untuk rekaman berikutnya.`
+                  : `Istilah "${right}" ditambahkan ke kamus (dipakai Whisper sebagai ejaan acuan).`);
+  return true;
+}
+function openFix(wrong, rect){
+  const pop = $("#fixPop"); $("#fixBtn").style.display = "none";
+  $("#fixWrong").value = wrong; $("#fixRight").value = "";
+  pop.style.display = "block";
+  const w = pop.offsetWidth, h = pop.offsetHeight;
+  pop.style.left = Math.max(12, Math.min(innerWidth - w - 12, rect.left)) + "px";
+  const top = rect.bottom + h + 12 < innerHeight ? rect.bottom + 8 : rect.top - h - 8;
+  pop.style.top = Math.max(12, Math.min(innerHeight - h - 12, top)) + "px";
+  $("#fixRight").focus();
+}
+function closeFix(){ $("#fixPop").style.display = "none"; }
+$("#fixCancel").onclick = closeFix;
+$("#fixSave").onclick = async () => {
+  const wrong = $("#fixWrong").value.trim(), right = $("#fixRight").value.trim();
+  if (!right) { $("#fixRight").focus(); return; }
+  if (await teach(wrong, right)) closeFix();
+};
+$("#fixPop").addEventListener("keydown", e => { if (e.key==="Enter") $("#fixSave").click(); if (e.key==="Escape") closeFix(); });
+document.addEventListener("mousedown", e => { if (!e.target.closest("#fixPop,#fixBtn")) { closeFix(); $("#fixBtn").style.display = "none"; } });
+$("#transcript").addEventListener("mouseup", e => {
+  if (e.target.tagName === "MARK") { openFix(e.target.textContent, e.target.getBoundingClientRect()); return; }
+  setTimeout(() => {
+    const sel = getSelection(), txt = sel.toString().trim();
+    if (!txt || txt.length > 80 || !sel.rangeCount || !sel.anchorNode?.parentElement?.closest(".tx")) return;
+    const rect = sel.getRangeAt(0).getBoundingClientRect(), b = $("#fixBtn");
+    b.style.display = "block";
+    b.style.left = Math.min(innerWidth - 100, rect.left + rect.width/2 - 40) + "px";
+    b.style.top = Math.max(8, rect.top - 34) + "px";
+    b.onclick = () => openFix(txt, rect);
+  }, 0);
+});
+$("#vocabAdd").onclick = async () => {
+  const v = $("#vocabNew").value.trim(); if (!v) return;
+  const m = v.split(/\s*(?:=>|→|=)\s*/);
+  if (await teach(m.length > 1 ? m[0] : "", m.length > 1 ? m[1] : v)) $("#vocabNew").value = "";
+};
+$("#vocabNew").addEventListener("keydown", e => { if (e.key==="Enter") $("#vocabAdd").click(); });
+
+// ------------------------------------------------------------ tata letak: geser lebar & sembunyikan panel
+const store = { get(k){ try { return localStorage.getItem(k); } catch { return null; } },
+                set(k, v){ try { localStorage.setItem(k, v); } catch {} } };
+const DEF = {lw:320, rw:300};
+function setW(side, px){
+  const main = $("main"), max = Math.max(260, main.clientWidth * 0.42);
+  px = Math.round(Math.min(max, Math.max(220, px)));
+  main.style.setProperty(side === "l" ? "--lw" : "--rw", px + "px");
+  store.set("atsa." + side + "w", px);
+}
+for (const side of ["l","r"]){
+  const w = +store.get("atsa." + side + "w"); if (w) $("main").style.setProperty(side==="l"?"--lw":"--rw", w + "px");
+  const sp = $(side === "l" ? "#splitL" : "#splitR");
+  sp.addEventListener("pointerdown", e => {
+    e.preventDefault(); sp.setPointerCapture(e.pointerId); sp.classList.add("drag"); document.body.classList.add("seldrag");
+    const r = $("main").getBoundingClientRect();
+    const move = ev => setW(side, side === "l" ? ev.clientX - r.left : r.right - ev.clientX);
+    const up = () => { sp.classList.remove("drag"); document.body.classList.remove("seldrag"); sp.removeEventListener("pointermove", move); };
+    sp.addEventListener("pointermove", move); sp.addEventListener("pointerup", up, {once:true}); sp.addEventListener("pointercancel", up, {once:true});
+  });
+  sp.addEventListener("dblclick", () => setW(side, DEF[side + "w"]));
+}
+const toggleSide = (cls, on) => { document.body.classList.toggle(cls, on); store.set("atsa." + cls, on ? "1" : ""); };
+$("#hideL").onclick = () => toggleSide("hideL", true); $("#showL").onclick = () => toggleSide("hideL", false);
+$("#hideR").onclick = () => toggleSide("hideR", true); $("#showR").onclick = () => toggleSide("hideR", false);
+["hideL","hideR"].forEach(c => store.get("atsa." + c) && document.body.classList.add(c));
+
 // ------------------------------------------------------------ event stream
 const es = new EventSource("/api/events");
 es.addEventListener("state", e => setState(JSON.parse(e.data).state));
@@ -443,7 +600,7 @@ es.addEventListener("levels", e => {
   $("#language").value = c.config.language; $("#model").value = c.config.whisper_model;
   $("#llmPreset").value = c.config.llm_preset || "standar"; badge();
   $("#llmPreset").onchange = () => { badge(); api("/api/config", {llm_preset: $("#llmPreset").value}); };
-  setState(c.state); loadSources(); loadHistory();
+  setState(c.state); loadSources(); loadHistory(); api("/api/vocab").then(renderVocab);
 })();
 </script>
 </body>

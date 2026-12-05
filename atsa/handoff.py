@@ -85,6 +85,9 @@ def build_prompt(folder: Path, language: str = "Indonesia") -> tuple[str, int]:
         info.append("Pembicara: " + ", ".join(map(str, ctx["speakers"])))
     if ctx.get("glossary"):
         info.append("Glosarium istilah: " + ", ".join(map(str, ctx["glossary"])))
+    from . import vocab
+    if vocab.as_hint():
+        info.append(vocab.as_hint())
 
     parts = [INSTRUCTIONS.format(lang=language).strip()]
     if info:

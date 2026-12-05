@@ -235,6 +235,44 @@ def api_reveal(dirname, fname):
     return jsonify({"ok": True})
 
 
+@app.get("/api/vocab")
+def api_vocab():
+    from atsa import vocab
+    return jsonify(vocab.load())
+
+
+@app.post("/api/vocab")
+def api_vocab_add():
+    """Koreksi istilah dari pengguna: simpan ke kamus pribadi, terapkan ke sesi live atau rekaman terbuka."""
+    from atsa import vocab
+    from atsa.session import teach_saved
+    body = request.get_json(silent=True) or {}
+    try:
+        item = vocab.add(body.get("wrong", ""), body.get("right", ""))
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    log(f"[vocab] {item['wrong']!r} -> {item['right']!r}")
+    res = {"ok": True, "item": item, "items": vocab.load(), "changed": 0}
+    if _session and _session.state in ("recording", "paused", "processing"):
+        res["changed"] = _session.teach(item)
+    elif body.get("dir") and item["wrong"]:
+        folder = _rec_folder(body["dir"])
+        if (folder / "transcript.json").exists():
+            res["segments"] = teach_saved(folder, item)
+    return jsonify(res)
+
+
+@app.post("/api/vocab/delete")
+def api_vocab_delete():
+    from atsa import vocab
+    body = request.get_json(silent=True) or {}
+    vocab.remove(body.get("wrong", ""), body.get("right", ""))
+    items = vocab.load()
+    if _session and _session.state in ("recording", "paused"):
+        _session.transcriber.set_vocab(items)
+    return jsonify({"ok": True, "items": items})
+
+
 @app.post("/api/reprocess/<dirname>")
 def api_reprocess(dirname):
     """Jalankan ulang konteks + koreksi + ringkasan pada rekaman tersimpan (mis. setelah AI gagal)."""

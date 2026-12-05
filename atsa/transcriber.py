@@ -21,6 +21,8 @@ from typing import Callable
 
 import numpy as np
 
+from . import vocab
+
 ASR_SR = 16000
 FRAME = 480  # 30 ms
 
@@ -194,6 +196,7 @@ class LiveTranscriber:
         self.segments: list[Segment] = []
         self.segmenter = Segmenter(lambda st, a: self.q.put((st, a)))
         self.glossary: list[str] = []
+        self.vocab: list[dict] = vocab.load()   # kamus pribadi pengguna (selalu diprioritaskan)
         self.topic_hint: str = ""
         self.language = None if cfg.get("language", "auto") == "auto" else cfg["language"]
         self.detected_language = ""
@@ -214,6 +217,28 @@ class LiveTranscriber:
         self.topic_hint = topic
         self.glossary = [g for g in glossary if g][:40]
 
+    def set_vocab(self, items: list[dict]) -> None:
+        self.vocab = list(items)
+
+    def _terms(self) -> list[str]:
+        """Istilah untuk Whisper: kamus pengguna dulu, lalu glosarium dari AI (tanpa duplikat)."""
+        seen, out = set(), []
+        for t in vocab.terms(self.vocab)[:30] + self.glossary:
+            if t and t.lower() not in seen:
+                seen.add(t.lower())
+                out.append(t)
+        return out[:50]
+
+    def relabel(self, items: list[dict]) -> list[Segment]:
+        """Terapkan koreksi kamus ke segmen yang sudah ada; kembalikan segmen yang berubah."""
+        changed = []
+        for s in list(self.segments):
+            new = vocab.apply(s.text, items)
+            if new != s.text:
+                s.text = new
+                changed.append(s)
+        return changed
+
     def finish(self, timeout: float = 600) -> None:
         self.segmenter.flush()
         self.q.put(None)
@@ -227,8 +252,9 @@ class LiveTranscriber:
         parts = []
         if self.topic_hint:
             parts.append(f"Topik: {self.topic_hint}.")
-        if self.glossary:
-            parts.append("Istilah: " + ", ".join(self.glossary) + ".")
+        terms = self._terms()
+        if terms:
+            parts.append("Istilah: " + ", ".join(terms) + ".")
         tail = " ".join(s.text for s in self.segments[-3:])[-300:]
         if tail:
             parts.append(tail)
@@ -260,7 +286,7 @@ class LiveTranscriber:
             language=self.language or (self.detected_language or None),
             beam_size=int(self.cfg.get("beam_size", 5)),
             initial_prompt=self._prompt() or None,
-            hotwords=", ".join(self.glossary) or None,
+            hotwords=", ".join(self._terms()) or None,
             vad_filter=True,
             vad_parameters={"min_silence_duration_ms": 400},
             condition_on_previous_text=False,
@@ -268,7 +294,7 @@ class LiveTranscriber:
             word_timestamps=True,
         )
         for s in segs:
-            text = _collapse_repeats(s.text.strip())
+            text = vocab.apply(_collapse_repeats(s.text.strip()), self.vocab)
             if not text:
                 continue
             conf = float(np.exp(max(s.avg_logprob, -5)))

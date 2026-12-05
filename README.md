@@ -64,6 +64,25 @@ Pilih **AI: Manual** di dropdown AI. ATSA hanya merekam dan mentranskripsi di ko
 
 Tombol yang sama juga tersedia di mode lain, misalnya untuk membandingkan ringkasan ATSA dengan AI chat.
 
+### Kamus pribadi: ajari ATSA istilah yang sering salah dengar
+
+Kalau transkrip live salah menulis istilah (mis. "eich ji ai" padahal maksudnya **HGI**):
+
+1. Blok (seleksi) teks yang salah di transkrip, atau klik kata bergaris kuning, lalu klik **✎ Koreksi**.
+2. Tulis ejaan yang benar, tekan Enter.
+
+Koreksinya langsung berlaku:
+
+* teks yang sama di transkrip saat itu ikut diperbaiki, begitu juga kalimat berikutnya;
+* ejaan yang benar diumpankan ke Whisper sebagai *hotwords*, jadi ke depannya lebih jarang salah dengar;
+* AI (konteks, koreksi, ringkasan, dan prompt AI chat) wajib memakai ejaan itu.
+
+Semua entri tersimpan di `vocab.json` dan dipakai di setiap rekaman berikutnya. Kelola lewat kartu **Kamus pribadi** di panel kanan: tambah istilah (`HGI`, atau `eich ji ai = HGI`) atau hapus dengan ×. Usulan "Kemungkinan salah dengar" dari AI juga bisa langsung disetujui dengan tombol ✓.
+
+### Tata letak
+
+Lebar panel kiri dan kanan bisa digeser lewat garis pembatasnya (klik dua kali untuk reset), dan tiap panel bisa disembunyikan dengan ⟨ / ⟩ supaya transkrip lebih lebar. Di jendela sempit, panel otomatis menjadi 2 kolom, lalu 1 kolom dengan transkrip di atas.
+
 ## Konfigurasi (`config.json`, opsional)
 
 |Kunci|Default|Keterangan|
@@ -90,9 +109,10 @@ app.py                     server Flask + SSE (UI lokal)
 atsa/sources.py     enumerasi aplikasi (pycaw + window), mikrofon
 atsa/capture.py     sumber audio, mixer, penulis WAV, downsampler
 atsa/transcriber.py segmenter + faster-whisper (prompt/hotwords dari konteks)
-atsa/llm.py         Claude / Ollama: deteksi konteks, koreksi, ringkasan
+atsa/llm.py         Claude / Claude Code / Codex / Ollama: deteksi konteks, koreksi, ringkasan
 atsa/session.py     orkestrasi satu sesi rekaman
 atsa/handoff.py     prompt siap-tempel untuk AI chat (mode manual)
+atsa/vocab.py       kamus pribadi: koreksi istilah dari pengguna (vocab.json)
 native/ProcLoopback/       helper C# WASAPI process loopback -> PCM ke stdout
 web/index.html             antarmuka
 docs/alur-sistem.html      animasi penjelasan alur

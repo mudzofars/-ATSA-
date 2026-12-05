@@ -1,6 +1,7 @@
 # Rahasia & data pribadi
 .env
 config.json
+vocab.json
 recordings/
 
 # Python
