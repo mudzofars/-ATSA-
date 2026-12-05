@@ -1,0 +1,43 @@
+name: Laporan bug / Bug report
+description: Ada yang error atau tidak berjalan semestinya. / Something is broken.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Terima kasih sudah melapor! Jangan lampirkan rekaman, transkrip, atau API key pribadi.
+        Thanks for reporting! Please don't attach private recordings, transcripts or API keys.
+  - type: textarea
+    id: what
+    attributes:
+      label: Apa yang terjadi? / What happened?
+      description: Langkah untuk mengulang masalahnya, dan apa yang Anda harapkan. / Steps to reproduce and what you expected.
+      placeholder: |
+        1. Pilih sumber Zoom, preset AI Codex
+        2. Klik Rekam, lalu Stop
+        3. Ringkasan tidak muncul
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Versi ATSA / ATSA version
+      placeholder: "1.0.1 (installer) atau commit"
+    validations:
+      required: true
+  - type: dropdown
+    id: preset
+    attributes:
+      label: Preset AI
+      options: [hemat, standar, terbaik, claude_code, codex, offline, manual]
+  - type: input
+    id: system
+    attributes:
+      label: Sistem / System
+      placeholder: "Windows 11 23H2, GPU NVIDIA RTX 3060 / tanpa GPU"
+  - type: textarea
+    id: log
+    attributes:
+      label: Potongan atsa.log / atsa.log excerpt
+      description: File atsa.log ada di folder instalasi ATSA. Hapus info pribadi sebelum menempel. / Found in the ATSA install folder; remove private info first.
+      render: text

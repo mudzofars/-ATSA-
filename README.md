@@ -1,14 +1,42 @@
 # ATSA — Audio · Text · Summary · Analysis
 
+**Bahasa Indonesia** · [English](README.en.md)
+
+[![Rilis](https://img.shields.io/github/v/release/mudzofars/-Audio-Text-Summary-Analysis-ATSA-?label=rilis)](https://github.com/mudzofars/-Audio-Text-Summary-Analysis-ATSA-/releases/latest)
+[![Unduhan](https://img.shields.io/github/downloads/mudzofars/-Audio-Text-Summary-Analysis-ATSA-/total?label=unduhan)](https://github.com/mudzofars/-Audio-Text-Summary-Analysis-ATSA-/releases)
+![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?logo=windows)
+[![Lisensi MIT](https://img.shields.io/badge/lisensi-MIT-green)](LICENSE)
+[![Stars](https://img.shields.io/github/stars/mudzofars/-Audio-Text-Summary-Analysis-ATSA-?style=social)](https://github.com/mudzofars/-Audio-Text-Summary-Analysis-ATSA-/stargazers)
+
+Rekam audio dari Zoom, Teams, YouTube, atau kuliah online, lalu dapatkan **transkrip live** dan **ringkasan/notulen otomatis**. Transkripsi berjalan lokal di laptop (Whisper). Untuk AI bisa pakai Claude API, langganan Claude Pro atau ChatGPT Plus, Ollama offline, atau gratis lewat AI chat.
+
+<p align="center"><a href="https://github.com/mudzofars/-Audio-Text-Summary-Analysis-ATSA-/releases/latest"><img alt="Download untuk Windows" src="https://img.shields.io/badge/Download%20untuk%20Windows-ATSA--setup.exe-4f8cff?style=for-the-badge&logo=windows&logoColor=white"></a></p>
+
+![Tampilan ATSA: sumber audio, transkrip live, dan konteks yang terdeteksi](docs/images/screenshot.png)
+
 *by mudzofars*
 
 Perekam audio ala OBS khusus audio untuk Windows: pilih **aplikasi tertentu** (Zoom, Teams, Chrome, Spotify…), **seluruh sistem**, dan/atau **mikrofon**, lalu dapatkan:
 
 * **audio.wav**: rekaman asli 48 kHz stereo
 * **transkrip live**: muncul beberapa detik setelah diucapkan (Whisper lokal, GPU bila ada)
-* **deteksi konteks otomatis**: Claude mengenali topik dan istilah, lalu glosariumnya diumpankan balik ke Whisper supaya tidak salah dengar
+* **deteksi konteks otomatis**: AI mengenali topik dan istilah, lalu glosariumnya diumpankan balik ke Whisper supaya tidak salah dengar
+* **kamus pribadi**: koreksi istilah yang salah dengar langsung dari transkrip; ATSA mengingatnya untuk rekaman berikutnya
 * **koreksi transkrip** berdasarkan konteks penuh setelah rekaman selesai
 * **ringkasan/notulen** Markdown: poin penting, keputusan, tindak lanjut, glosarium
+
+<table>
+<tr><td><img src="docs/images/screenshot-koreksi.png" alt="Koreksi istilah ke kamus pribadi"></td><td><img src="docs/images/screenshot-ringkasan.png" alt="Ringkasan otomatis"></td></tr>
+<tr><td align="center">Salah dengar? Blok teksnya → <b>✎ Koreksi</b></td><td align="center">Ringkasan/notulen otomatis setelah Stop</td></tr>
+</table>
+
+### Kenapa ATSA?
+
+* **Privasi:** audio dan transkrip disimpan di laptop Anda. Transkripsi tidak butuh internet; ke AI hanya teks yang dikirim, dan mode offline tidak mengirim apa pun.
+* **Bisa gratis:** tanpa API key, ringkasan dibuat lewat ChatGPT/Gemini/Claude versi gratis (mode manual), atau Ollama lokal.
+* **Rekam per aplikasi:** hanya suara Zoom, tanpa notifikasi WhatsApp atau musik dari aplikasi lain.
+* **Paham Bahasa Indonesia** dan istilah teknis: konteks otomatis + kamus pribadi mengurangi salah dengar.
+* **Tanpa bot di meeting:** tidak ada peserta "notetaker" yang ikut masuk ke rapat.
 
 Penjelasan visual alurnya ada di [docs/alur-sistem.html](docs/alur-sistem.html), atau buka menu **Alur sistem** di aplikasi. Versi video vertikal 30 detik: [gelap](docs/ATSA-alur-sistem-vertikal.mp4) · [terang](docs/ATSA-alur-sistem-vertikal-light.mp4).
 
@@ -31,7 +59,7 @@ Unduh `ATSA-setup-<versi>.exe` dari halaman [Releases](https://github.com/mudzof
 * API key Claude (opsional) diisi lewat Start Menu → **Atur API key (.env)**. Tanpa key, pakai mode **AI: Manual**.
 * Rekaman tersimpan di folder `recordings` di dalam folder instalasi (Start Menu → **Folder rekaman**) dan tidak dihapus saat uninstall.
 
-Membuat installer sendiri: `.venv\Scripts\python installeruild.py` (butuh .NET SDK dan [Inno Setup 6](https://jrsoftware.org/isinfo.php)); hasilnya di `installer\dist\`.
+Membuat installer sendiri: `.venv\Scripts\python installer\build.py` (butuh .NET SDK dan [Inno Setup 6](https://jrsoftware.org/isinfo.php)); hasilnya di `installer\dist\`.
 
 ## Instalasi dari kode sumber
 
@@ -148,6 +176,10 @@ Rekaman, transkrip, dan ringkasan disimpan hanya di komputer Anda (folder `recor
 * **Offline** (Ollama): tidak ada data yang keluar dari komputer.
 
 ATSA adalah proyek independen dan tidak berafiliasi dengan Anthropic, OpenAI, Google, atau Microsoft. Nama layanan tersebut hanya disebut sebagai layanan yang didukung.
+
+## Kontribusi
+
+Laporan bug, ide fitur, dan pull request sangat diterima. Lihat [CONTRIBUTING.md](CONTRIBUTING.md), atau mampir ke [Discussions](https://github.com/mudzofars/-Audio-Text-Summary-Analysis-ATSA-/discussions) untuk tanya jawab. Kalau ATSA bermanfaat, beri ⭐ supaya lebih banyak orang menemukannya.
 
 ## Lisensi
 

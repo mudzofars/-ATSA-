@@ -1,0 +1,19 @@
+name: Usul fitur / Feature request
+description: Ide supaya ATSA lebih berguna. / An idea to make ATSA more useful.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Masalah atau kebutuhan / Problem or need
+      description: Ceritakan situasinya, mis. "saat rapat dengan banyak pembicara, saya ingin ..." / Describe the situation.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Usulan solusi / Proposed solution
+  - type: textarea
+    id: alt
+    attributes:
+      label: Alternatif yang pernah dicoba / Alternatives tried
