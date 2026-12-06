@@ -27,11 +27,12 @@ for _s in (sys.stdout, sys.stderr):
 
 from flask import Flask, Response, abort, jsonify, request, send_from_directory
 
-from atsa.config import RECORDINGS_DIR, ROOT, WEB_DIR, load_config, load_env_file, save_config
+from atsa.config import CONFIG_FILE, RECORDINGS_DIR, ROOT, WEB_DIR, load_config, load_env_file, save_config
 from atsa.session import RecordingSession
 from atsa.sources import list_sources
 
 load_env_file()
+_FIRST_RUN = not CONFIG_FILE.exists()
 CFG = load_config()
 app = Flask(__name__, static_folder=None)
 
@@ -96,8 +97,101 @@ def api_config():
     from atsa.llm import has_credentials
     has_key = has_credentials()
     from atsa.config import LLM_PRESETS
-    return jsonify({"config": CFG, "llm_key": has_key, "llm_presets": LLM_PRESETS,
+    # Layar pilihan AI: sekali di awal, atau bila mode API dipilih tapi key belum ada (pengguna lama tak terganggu)
+    needs_setup = not CFG.get("ai_setup_done") and (
+        _FIRST_RUN or ((CFG.get("llm_preset") or "standar") in LLM_PRESETS and not has_key))
+    return jsonify({"config": CFG, "llm_key": has_key, "llm_presets": LLM_PRESETS, "ai_setup": needs_setup,
                     "state": _session.state if _session else "idle"})
+
+
+@app.get("/api/ai/detect")
+def api_ai_detect():
+    """Apa yang sudah tersedia di PC ini, untuk menandai pilihan AI yang cocok (semua cek lokal)."""
+    import shutil
+    import urllib.request
+    from pathlib import Path
+
+    from atsa.llm import ClaudeCodeEngine, CodexEngine, has_credentials
+    home = Path.home()
+    claude = shutil.which(CFG.get("claude_code_path") or "claude") or ClaudeCodeEngine._find_claude()
+    codex = shutil.which(CFG.get("codex_path") or "codex") or CodexEngine._find_codex()
+    codex_home = Path(os.environ.get("CODEX_HOME") or home / ".codex")
+    ollama = {"installed": bool(shutil.which("ollama") or
+                                (Path(os.environ.get("LOCALAPPDATA", "")) / "Programs/Ollama/ollama.exe").is_file()),
+              "running": False, "models": [], "model": CFG.get("ollama_model") or ""}
+    try:
+        url = (CFG.get("ollama_url") or "http://127.0.0.1:11434").rstrip("/") + "/api/tags"
+        with urllib.request.urlopen(url, timeout=1.5) as r:
+            ollama["models"] = [m.get("name", "") for m in json.loads(r.read()).get("models", [])]
+        ollama["running"] = ollama["installed"] = True
+    except Exception:
+        pass
+    return jsonify({
+        "api_key": has_credentials(),
+        "claude_code": {"installed": bool(claude), "logged_in": (home / ".claude" / ".credentials.json").is_file()},
+        "codex": {"installed": bool(codex), "logged_in": (codex_home / "auth.json").is_file()},
+        "ollama": ollama,
+        "preset": CFG.get("llm_preset") or "standar",
+    })
+
+
+@app.post("/api/ai/test")
+def api_ai_test():
+    """Coba mode AI yang dipilih. API key baru hanya disimpan ke .env bila terbukti valid."""
+    from atsa.config import LLM_PRESETS, save_env_value
+    if not request.is_json:          # wajib JSON: situs lain tidak bisa memicu (CORS preflight)
+        abort(415)
+    body = request.get_json(silent=True) or {}
+    preset = body.get("preset") or ""
+    try:
+        if preset in LLM_PRESETS:
+            import anthropic
+            key = (body.get("api_key") or "").strip()
+            if key and not key.startswith("sk-ant-"):
+                return jsonify({"ok": False, "message": "Ini bukan API key Anthropic (biasanya diawali sk-ant-)."})
+            client = anthropic.Anthropic(api_key=key or None, max_retries=1, timeout=20)
+            client.models.list(limit=1)          # gratis: hanya memeriksa key
+            if key:
+                save_env_value("ANTHROPIC_API_KEY", key)
+            return jsonify({"ok": True, "message": "API key valid" + (" dan sudah disimpan." if key else ".")})
+        if preset == "manual":
+            return jsonify({"ok": True, "message": "Tidak perlu dites."})
+
+        from atsa.llm import make_engine
+        engine = make_engine({**CFG, "llm_preset": preset})   # cek CLI / Ollama terpasang
+        if preset == "offline":
+            return jsonify({"ok": True, "message": f"Ollama siap dengan model {engine.model_final}."})
+        result: dict = {}
+
+        def run():
+            try:
+                if preset == "codex":
+                    result["text"] = engine._exec("Jawab sangat singkat.", "Balas hanya dengan kata: OK", "", None,
+                                                  timeout=120)
+                else:   # claude_code: haiku agar hemat kuota
+                    result["text"] = engine._stream_once("haiku", "Jawab sangat singkat.",
+                                                         "Balas hanya dengan kata: OK", lambda t: None)
+            except Exception as e:
+                result["error"] = str(e)
+        t = threading.Thread(target=run, daemon=True)
+        t.start()
+        t.join(150)
+        if t.is_alive():
+            return jsonify({"ok": False, "message": "Tidak ada jawaban dalam 2,5 menit. Coba lagi nanti."})
+        if "error" in result:
+            raise RuntimeError(result["error"])
+        name = "Claude Code" if preset == "claude_code" else "Codex"
+        return jsonify({"ok": True, "message": f"{name} terhubung dan menjawab."})
+    except Exception as e:
+        msg = str(e)
+        low = msg.lower()
+        if "authentication" in low or "invalid x-api-key" in low or "401" in low:
+            msg = "API key ditolak (salah atau sudah dicabut). Periksa lagi di console.anthropic.com."
+        elif "connection" in low or "timed out" in low:
+            msg = "Tidak bisa terhubung ke server. Periksa koneksi internet."
+        elif "login" in low or "not logged" in low:
+            msg = "Belum login. " + msg[:200]
+        return jsonify({"ok": False, "message": msg[:400]})
 
 
 @app.post("/api/config")

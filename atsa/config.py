@@ -34,6 +34,7 @@ DEFAULTS = {
     # | manual (tanpa AI; transkrip dikirim sendiri ke ChatGPT/Gemini/Claude gratis). Isi llm_model_live /
     # llm_model_final untuk menimpa model per tahap secara manual.
     "llm_preset": "standar",
+    "ai_setup_done": False,        # layar "Pilih cara AI bekerja" sudah dilewati (muncul sekali di awal)
     "llm_model_live": "",          # deteksi konteks (live tiap interval + final)
     "llm_model_final": "",         # koreksi salah dengar + ringkasan
     "llm_server_fallback": True,   # fallback server-side bila request ditolak classifier
@@ -78,6 +79,23 @@ def load_env_file() -> None:
             continue
         key, _, value = line.partition("=")
         os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+def save_env_value(key: str, value: str) -> None:
+    """Tulis/ganti KEY=VALUE di .env (baris lain dipertahankan) dan pakai langsung di proses ini."""
+    lines = ENV_FILE.read_text(encoding="utf-8").splitlines() if ENV_FILE.exists() else []
+    out, done = [], False
+    for line in lines:
+        if line.strip().partition("=")[0].strip() == key and not line.strip().startswith("#"):
+            if not done:
+                out.append(f"{key}={value}")
+                done = True
+            continue
+        out.append(line)
+    if not done:
+        out.append(f"{key}={value}")
+    ENV_FILE.write_text("\n".join(out) + "\n", encoding="utf-8")
+    os.environ[key] = value
 
 
 def load_config() -> dict:

@@ -59,7 +59,7 @@ Penjelasan visual alurnya ada di [docs/alur-sistem.html](docs/alur-sistem.html),
 Unduh `ATSA-setup-<versi>.exe` dari halaman [Releases](https://github.com/mudzofars/-ATSA-/releases), jalankan, lalu buka **ATSA** dari Start Menu atau desktop. Tidak perlu Python atau .NET, dan tidak perlu hak admin (terpasang di `%LOCALAPPDATA%\Programs\ATSA`).
 
 * Bila PC punya kartu NVIDIA, centang **Akselerasi GPU NVIDIA**: installer mengunduh pustaka CUDA (±1,5 GB).
-* API key Claude (opsional) diisi lewat Start Menu → **Atur API key (.env)**. Tanpa key, pakai mode **AI: Manual**.
+* Saat pertama dibuka, ATSA menampilkan layar **Pilih cara AI bekerja**: langganan Claude Pro/Max, langganan ChatGPT Plus/Pro, API key Anthropic (cukup ditempel, langsung dicek), Ollama offline, atau mode manual gratis. Bisa diganti kapan saja dengan klik label AI di bagian atas.
 * ATSA terbuka di **jendelanya sendiri** (lewat Microsoft Edge/Chrome mode aplikasi, tanpa tab browser dan tanpa jendela konsol hitam). Menutup jendela juga menghentikan ATSA, kecuali masih merekam/memproses (ditunggu sampai selesai). Membuka ATSA lagi saat masih berjalan hanya memunculkan jendelanya. Butuh log? Start Menu → **ATSA (mode debug, dengan konsol)**.
 * Rekaman tersimpan di folder `recordings` di dalam folder instalasi (Start Menu → **Folder rekaman**) dan tidak dihapus saat uninstall.
 

@@ -139,6 +139,31 @@ header .ver{font-size:11px;color:var(--muted)}
 .seg .tx{cursor:text}
 .seg .tx mark{cursor:pointer}
 #fixBtn{position:fixed;z-index:20;display:none;padding:3px 9px;font-size:12px;background:var(--accent);border-color:var(--accent);color:#fff;border-radius:14px;box-shadow:0 4px 14px #0008}
+#llmBadge{cursor:pointer}#llmBadge:hover{color:var(--text)}
+#aiSetup{position:fixed;inset:0;z-index:40;display:none;align-items:center;justify-content:center;background:#000b;padding:16px}
+#aiSetup.on{display:flex}
+#aiSetup .box{background:var(--panel);border:1px solid var(--line);border-radius:12px;width:min(640px,100%);max-height:100%;overflow:auto;padding:20px 22px;box-shadow:0 20px 60px #000c}
+#aiSetup h2{margin:0 0 4px;font-size:18px}
+#aiSetup .lead{color:var(--muted);font-size:13px;margin:0 0 14px}
+#aiSetup .opt{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:8px;cursor:pointer;background:var(--panel2)}
+#aiSetup .opt:hover{border-color:var(--muted)}
+#aiSetup .opt.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+#aiSetup .opt input{margin-top:3px;accent-color:var(--accent)}
+#aiSetup .opt b{display:block}
+#aiSetup .opt small{color:var(--muted);font-size:12px}
+#aiSetup .st{font-size:11px;padding:1px 7px;border-radius:8px;background:var(--chip);color:var(--muted);margin-left:6px;font-weight:400;white-space:nowrap}
+#aiSetup .st.ok{background:#123d2c;color:var(--ok)}
+#aiSetup .detail{border-top:1px solid var(--line);margin-top:12px;padding-top:12px;font-size:13px}
+#aiSetup .detail p{margin:0 0 8px}
+#aiSetup .detail code{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:1px 5px;font-size:12px;user-select:all}
+#aiSetup .detail a{color:var(--accent);cursor:pointer}
+#aiSetup .row{display:flex;gap:8px;margin:6px 0}
+#aiSetup input[type=password]{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:6px;padding:7px 9px;font:inherit;flex:1;min-width:0}
+#aiSetup .msg{min-height:18px;font-size:12px;margin:8px 0 0}
+#aiSetup .msg.ok{color:var(--ok)}#aiSetup .msg.err{color:var(--warn)}
+#aiSetup .act{display:flex;gap:8px;justify-content:flex-end;align-items:center;margin-top:14px}
+#aiSetup .act .skip{margin-right:auto;color:var(--muted);font-size:12px;cursor:pointer;background:none;border:0;padding:0}
+#aiSetup .act .go{background:var(--accent);border-color:var(--accent);color:#fff}
 #fixPop{position:fixed;z-index:21;display:none;width:min(320px,calc(100vw - 24px));background:var(--panel);border:1px solid var(--accent);border-radius:10px;padding:12px;box-shadow:0 10px 30px #000a}
 #fixPop label{display:block;font-size:11px;color:var(--muted);margin:6px 0 3px;text-transform:uppercase;letter-spacing:.5px}
 #fixPop .act{display:flex;gap:6px;margin-top:10px}
@@ -271,6 +296,21 @@ header .ver{font-size:11px;color:var(--muted)}
     </div>
   </section>
 </main>
+
+<div id="aiSetup" role="dialog" aria-modal="true" aria-labelledby="aiTitle">
+  <div class="box">
+    <h2 id="aiTitle">Pilih cara AI bekerja</h2>
+    <p class="lead">Transkrip suara selalu dibuat di laptop ini (Whisper), gratis dan offline. AI dipakai untuk memperbaiki istilah, membuat ringkasan, dan analisis. Pilihan ini bisa diganti kapan saja lewat label AI di bagian atas.</p>
+    <div id="aiOpts"></div>
+    <div class="detail" id="aiDetail"></div>
+    <div class="msg" id="aiMsg"></div>
+    <div class="act">
+      <button class="skip" id="aiSkip">Atur nanti</button>
+      <button id="aiTest">Tes koneksi</button>
+      <button class="go" id="aiGo">Pakai pilihan ini</button>
+    </div>
+  </div>
+</div>
 
 <button id="fixBtn">✎ Koreksi</button>
 <div id="fixPop" role="dialog" aria-label="Koreksi istilah">
@@ -732,6 +772,116 @@ es.addEventListener("levels", e => {
   }
 });
 
+// ------------------------------------------------------------ pilihan AI (layar pertama)
+const AI_OPTS = [
+  {id:"claude_code", title:"Langganan Claude Pro / Max", desc:"Pakai akun Claude lewat Claude Code. Tanpa API key, tanpa biaya tambahan."},
+  {id:"codex", title:"Langganan ChatGPT Plus / Pro", desc:"Pakai akun ChatGPT lewat Codex. Tanpa API key, tanpa biaya tambahan."},
+  {id:"api", title:"API key Anthropic (bayar sesuai pemakaian)", desc:"Paling lengkap, termasuk konteks live saat merekam. Sekitar $0,1–2 per jam rekaman."},
+  {id:"offline", title:"Gratis: offline dengan Ollama", desc:"Model AI berjalan di laptop ini. Butuh unduhan ±5 GB dan GPU/RAM yang cukup."},
+  {id:"manual", title:"Gratis: manual lewat ChatGPT / Gemini / Claude web", desc:"ATSA menyiapkan teks + perintah, kamu tempel sendiri ke chat AI gratis."},
+];
+const API_PRESETS = ["hemat","standar","terbaik"];
+let aiDet = null, aiSel = null, aiDone = null;
+
+function aiStatus(id){
+  const d = aiDet; if (!d) return "";
+  const st = (ok, t) => `<span class="st${ok ? " ok" : ""}">${t}</span>`;
+  if (id === "claude_code") return d.claude_code.installed ? st(d.claude_code.logged_in, d.claude_code.logged_in ? "terpasang & login" : "terpasang") : st(false, "belum terpasang");
+  if (id === "codex") return d.codex.installed ? st(d.codex.logged_in, d.codex.logged_in ? "terpasang & login" : "terpasang") : st(false, "belum terpasang");
+  if (id === "api") return d.api_key ? st(true, "key sudah ada") : "";
+  if (id === "offline") return d.ollama.running ? st(true, "Ollama berjalan") : st(false, d.ollama.installed ? "Ollama tidak berjalan" : "belum terpasang");
+  return st(true, "siap");
+}
+
+function aiRecommend(){
+  const d = aiDet, cur = d.preset;
+  if (API_PRESETS.includes(cur) && d.api_key) return "api";
+  if (cur !== "standar" && cur) return API_PRESETS.includes(cur) ? "api" : cur;
+  if (d.claude_code.installed && d.claude_code.logged_in) return "claude_code";
+  if (d.codex.installed && d.codex.logged_in) return "codex";
+  if (d.api_key) return "api";
+  if (d.ollama.running && d.ollama.models.some(m => m === d.ollama.model || m === d.ollama.model + ":latest")) return "offline";
+  return "manual";
+}
+
+function aiRender(){
+  $("#aiOpts").innerHTML = AI_OPTS.map(o => `<label class="opt${aiSel===o.id?" sel":""}" data-id="${o.id}">
+    <input type="radio" name="aiopt" value="${o.id}"${aiSel===o.id?" checked":""}>
+    <span><b>${esc(o.title)}${aiStatus(o.id)}</b><small>${esc(o.desc)}</small></span></label>`).join("");
+  $("#aiOpts").querySelectorAll("input").forEach(r => r.onchange = () => { aiSel = r.value; $("#aiMsg").textContent = ""; aiRender(); });
+  const d = aiDet, det = $("#aiDetail"), code = t => `<code>${esc(t)}</code>`;
+  let h = "";
+  if (aiSel === "claude_code") {
+    h = !d.claude_code.installed
+      ? `<p>1. Pasang Claude Code: buka PowerShell lalu jalankan ${code("irm https://claude.ai/install.ps1 | iex")}</p><p>2. Jalankan ${code("claude")} sekali dan login dengan akun Claude Pro/Max kamu.</p><p>3. Kembali ke sini lalu klik <b>Tes koneksi</b>.</p>`
+      : (d.claude_code.logged_in ? "<p>Claude Code sudah siap. Klik <b>Tes koneksi</b> untuk memastikan (memakai sedikit kuota).</p>"
+                                 : `<p>Claude Code sudah terpasang. Jalankan ${code("claude")} di PowerShell sekali untuk login, lalu klik <b>Tes koneksi</b>.</p>`);
+    h += '<p style="color:var(--muted)">Konteks live saat merekam dimatikan agar kuota langganan hemat; koreksi dan ringkasan tetap jalan setelah Stop.</p>';
+  } else if (aiSel === "codex") {
+    h = !d.codex.installed
+      ? `<p>1. Pasang Node.js dari <a data-url="https://nodejs.org">nodejs.org</a>, lalu di PowerShell jalankan ${code("npm install -g @openai/codex")}</p><p>2. Jalankan ${code("codex login")} dan masuk dengan akun ChatGPT kamu.</p><p>3. Kembali ke sini lalu klik <b>Tes koneksi</b>.</p>`
+      : (d.codex.logged_in ? "<p>Codex sudah siap. Klik <b>Tes koneksi</b> untuk memastikan.</p>"
+                           : `<p>Codex sudah terpasang. Jalankan ${code("codex login")} di PowerShell, lalu klik <b>Tes koneksi</b>.</p>`);
+  } else if (aiSel === "api") {
+    const cur = API_PRESETS.includes(d.preset) ? d.preset : "standar";
+    h = `<p>Buat API key di <a data-url="https://console.anthropic.com/settings/keys">console.anthropic.com</a> (perlu saldo/kartu), lalu tempel di sini. Key hanya disimpan di file <code>.env</code> di laptop ini.</p>
+      <div class="row"><input type="password" id="aiKey" autocomplete="off" spellcheck="false" placeholder="${d.api_key ? "Key sudah tersimpan. Isi hanya bila ingin mengganti" : "sk-ant-..."}"></div>
+      <div class="row"><select id="aiTier">
+        <option value="hemat">Hemat: Haiku (±$0,1/jam)</option>
+        <option value="standar">Standar: Haiku + Sonnet (±$0,5/jam)</option>
+        <option value="terbaik">Terbaik: Sonnet + Opus (±$2/jam)</option></select></div>`;
+    det.innerHTML = h; $("#aiTier").value = cur;
+  } else if (aiSel === "offline") {
+    const m = d.ollama.model || "qwen3:8b";
+    const has = d.ollama.models.some(x => x === m || x === m + ":latest");
+    h = !d.ollama.installed
+      ? `<p>1. Pasang Ollama dari <a data-url="https://ollama.com/download">ollama.com</a>.</p><p>2. Di PowerShell jalankan ${code("ollama pull " + m)} (±5 GB, sekali saja).</p><p>3. Kembali ke sini lalu klik <b>Tes koneksi</b>.</p>`
+      : !d.ollama.running ? "<p>Ollama terpasang tapi belum berjalan. Buka aplikasi Ollama dari Start Menu, lalu klik <b>Tes koneksi</b>.</p>"
+      : has ? `<p>Ollama siap dengan model <b>${esc(m)}</b>.</p>`
+      : `<p>Ollama berjalan. Unduh modelnya dulu: ${code("ollama pull " + m)} (±5 GB), lalu klik <b>Tes koneksi</b>.</p>`;
+  } else if (aiSel === "manual") {
+    h = "<p>Tidak perlu memasang apa pun. Setelah rekaman selesai, buka rekaman lalu salin teks yang sudah disiapkan ke ChatGPT, Gemini, atau Claude versi web, dan tempel jawabannya kembali ke ATSA.</p>";
+  }
+  if (aiSel !== "api") det.innerHTML = h;
+  det.querySelectorAll("a[data-url]").forEach(a => a.onclick = () => openExternal(a.dataset.url));
+  $("#aiTest").style.display = aiSel === "manual" ? "none" : "";
+}
+
+async function aiTest(){
+  const preset = aiSel === "api" ? $("#aiTier").value : aiSel;
+  const key = aiSel === "api" ? $("#aiKey").value.trim() : "";
+  if (aiSel === "api" && !key && !aiDet.api_key) { aiMsg(false, "Tempel API key dulu."); return false; }
+  aiMsg(null, aiSel === "api" ? "Memeriksa API key..." : "Mencoba menghubungi AI (bisa sampai 1 menit)...");
+  $("#aiTest").disabled = $("#aiGo").disabled = true;
+  try {
+    const r = await api("/api/ai/test", {preset, api_key: key});
+    aiMsg(r.ok, r.message);
+    if (r.ok && key) { aiDet.api_key = true; $("#aiKey").value = ""; }
+    return r.ok;
+  } catch (e) { aiMsg(false, "Gagal: " + e); return false; }
+  finally { $("#aiTest").disabled = $("#aiGo").disabled = false; }
+}
+function aiMsg(ok, t){ const m = $("#aiMsg"); m.className = "msg" + (ok === true ? " ok" : ok === false ? " err" : ""); m.textContent = t; }
+
+async function aiApply(){
+  const preset = aiSel === "api" ? $("#aiTier").value : aiSel;
+  if (aiSel === "api" && ($("#aiKey").value.trim() || !aiDet.api_key)) { if (!await aiTest()) return; }
+  await api("/api/config", {llm_preset: preset, ai_setup_done: true});
+  aiClose(preset);
+}
+function aiClose(preset){ $("#aiSetup").classList.remove("on"); if (aiDone) aiDone(preset, aiDet && aiDet.api_key); }
+
+async function openAiSetup(){
+  aiMsg(null, ""); $("#aiDetail").innerHTML = '<p style="color:var(--muted)">Memeriksa apa yang tersedia di laptop ini...</p>';
+  $("#aiOpts").innerHTML = ""; $("#aiSetup").classList.add("on");
+  aiDet = await api("/api/ai/detect");
+  aiSel = aiRecommend(); aiRender();
+}
+$("#aiTest").onclick = aiTest;
+$("#aiGo").onclick = aiApply;
+$("#aiSkip").onclick = async () => { await api("/api/config", {ai_setup_done: true}); aiClose(null); };
+$("#aiSetup").addEventListener("keydown", e => { if (e.key === "Escape") $("#aiSkip").click(); });
+
 (async () => {
   const c = await api("/api/config");
   const badge = () => {
@@ -759,11 +909,15 @@ es.addEventListener("levels", e => {
     }
     $("#llmBadge").innerHTML = c.llm_key
       ? `AI: live ${esc(short(c.config.llm_model_live || live))} · akhir ${esc(short(c.config.llm_model_final || fin))}`
-      : '<span style="color:var(--warn)">LLM nonaktif — set ANTHROPIC_API_KEY di file .env</span>';
+      : '<span style="color:var(--warn)">AI belum diatur: klik di sini</span>';
   };
   $("#language").value = c.config.language; $("#model").value = c.config.whisper_model;
   $("#llmPreset").value = c.config.llm_preset || "standar"; badge();
   $("#llmPreset").onchange = () => { badge(); api("/api/config", {llm_preset: $("#llmPreset").value}); };
+  aiDone = (preset, hasKey) => { if (preset) $("#llmPreset").value = preset; if (hasKey) c.llm_key = true; badge(); };
+  $("#llmBadge").title = "Klik untuk mengatur cara AI bekerja";
+  $("#llmBadge").onclick = openAiSetup;
+  if (c.ai_setup) openAiSetup();
   $("#speakers").value = c.config.diarization === false ? "off" : (c.config.num_speakers > 0 ? String(c.config.num_speakers) : "auto");
   if (!$("#speakers").value) $("#speakers").value = "auto";
   $("#speakers").onchange = () => { const v = $("#speakers").value;

@@ -1,6 +1,6 @@
 ﻿; Installer ATSA — dibangun oleh installer\build.py (jangan compile langsung tanpa StageDir).
 #ifndef AppVersion
-  #define AppVersion "1.1.2"
+  #define AppVersion "1.2.0"
 #endif
 #ifndef StageDir
   #error StageDir belum diisi. Jalankan installer\build.py
