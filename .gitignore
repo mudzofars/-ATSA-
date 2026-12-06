@@ -24,3 +24,6 @@ Thumbs.db
 installer/cache/
 installer/build/
 installer/dist/
+
+# Model lokal (diunduh otomatis saat pertama dipakai)
+models/

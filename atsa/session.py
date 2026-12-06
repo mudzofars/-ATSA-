@@ -10,7 +10,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
-from . import vocab
+from . import diarize, vocab
 from .capture import Mixer, MicSource, ProcessLoopbackSource, Source
 from .config import RECORDINGS_DIR
 from .llm import ClaudeEngine, LLMUnavailable, apply_corrections, make_engine
@@ -98,6 +98,12 @@ class RecordingSession:
         self.state = "recording"
         self.emit("state", {"state": self.state, "dir": self.dir.name})
         threading.Thread(target=self._context_loop, daemon=True, name="context").start()
+        if self.transcriber.speakers and not self.transcriber.speakers.ok and diarize.available():
+            threading.Thread(target=self._prepare_diarize, daemon=True, name="diarize-models").start()
+
+    def _prepare_diarize(self) -> None:
+        if diarize.ensure_models(lambda m: self.emit("status", {"message": m})):
+            self.transcriber.speakers.ok = True
 
     def pause(self, paused: bool) -> None:
         self.mixer.paused = paused
@@ -130,7 +136,7 @@ class RecordingSession:
         try:
             segs = self.transcriber.segments
             self._ctx_seg_mark = len(segs)
-            tail = "\n".join(f"[{fmt_ts(s.start)}] {s.text}" for s in segs[-60:])
+            tail = "\n".join(transcript_lines([s.to_dict() for s in segs[-60:]], diarize.load_names(self.dir)))
             ctx = self.llm.detect_context(tail, self.context or None, vocab.with_hint(self.hint))
             self.context = ctx
             self.transcriber.set_context(ctx.get("topic", ""), ctx.get("glossary", []))
@@ -159,6 +165,15 @@ class RecordingSession:
             self.transcriber.finish()
             self._ctx_stop.set()
             segments = [s.to_dict() for s in self.transcriber.segments]
+            if self.cfg.get("diarization", True) and segments:
+                self.emit("stage", {"stage": "speakers"})
+                try:
+                    segments = diarize.run_file(self.dir / "audio.wav", segments, int(self.cfg.get("num_speakers") or 0),
+                                                float(self.cfg.get("diarize_threshold", 0.5)),
+                                                lambda m: self.emit("status", {"message": m}))
+                    self.emit("speakers", {"segments": segments, "names": diarize.load_names(self.dir)})
+                except Exception as e:
+                    self.emit("status", {"message": f"⚠ Deteksi pembicara gagal: {e}"})
             self._write_json("transcript_raw.json", segments)
 
             segments, corrections, self.context, summary, llm_error = run_ai(
@@ -196,12 +211,30 @@ def _write_json(folder: Path, name: str, data) -> None:
     (folder / name).write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
+def transcript_lines(segments: list[dict], names: dict | None = None, corrected: bool = True) -> list[str]:
+    """Baris '[mm:ss] Pembicara 1: teks'; label hanya bila terdeteksi lebih dari satu pembicara."""
+    multi = diarize.has_speakers(segments)
+    out = []
+    for s in segments:
+        text = (s.get("corrected") if corrected else None) or s["text"]
+        who = f"{diarize.label(s['speaker'], names or {})}: " if multi and s.get("speaker") is not None else ""
+        out.append(f"[{fmt_ts(s['start'])}] {who}{text}")
+    return out
+
+
 def write_transcripts(folder: Path, segments: list[dict]) -> list[str]:
     """transcript.json/.txt/.srt dari segmen (memakai teks koreksi bila ada). Kembalikan baris teks."""
     _write_json(folder, "transcript.json", segments)
-    lines = [f"[{fmt_ts(s['start'])}] {s.get('corrected') or s['text']}" for s in segments]
+    names = diarize.load_names(folder)
+    lines = transcript_lines(segments, names)
     (folder / "transcript.txt").write_text("\n".join(lines), encoding="utf-8")
-    srt = [f"{i}\n{fmt_ts(s['start'], True)} --> {fmt_ts(s['end'], True)}\n{s.get('corrected') or s['text']}\n"
+    multi = diarize.has_speakers(segments)
+
+    def body(s: dict) -> str:
+        who = f"{diarize.label(s['speaker'], names)}: " if multi and s.get("speaker") is not None else ""
+        return who + (s.get("corrected") or s["text"])
+
+    srt = [f"{i}\n{fmt_ts(s['start'], True)} --> {fmt_ts(s['end'], True)}\n{body(s)}\n"
            for i, s in enumerate(segments, 1)]
     (folder / "transcript.srt").write_text("\n".join(srt), encoding="utf-8")
     return lines
@@ -217,7 +250,7 @@ def run_ai(llm, folder: Path, segments: list[dict], context: dict, hint: str, cf
         emit("stage", {"stage": "context"})
         emit("status", {"message": "Mendeteksi konteks final & mengoreksi salah dengar..."})
         try:
-            full_tail = "\n".join(f"[{fmt_ts(s['start'])}] {s['text']}" for s in segments[-200:])
+            full_tail = "\n".join(transcript_lines(segments[-200:], diarize.load_names(folder), corrected=False))
             context = llm.detect_context(full_tail, context or None, hint)
             emit("context", context)
         except Exception as e:
@@ -297,3 +330,39 @@ def reprocess(folder: Path, cfg: dict, emit: Callable[[str, dict], None]) -> Non
         emit("error", {"message": f"Proses ulang gagal: {e}"})
     finally:
         emit("state", {"state": "done"})
+
+
+def diarize_saved(folder: Path, cfg: dict, num_speakers: int, emit: Callable[[str, dict], None]) -> None:
+    """Deteksi pembicara untuk rekaman tersimpan (dari audio.wav), lalu tulis ulang transkrip."""
+    try:
+        wav, main_f, raw_f = folder / "audio.wav", folder / "transcript.json", folder / "transcript_raw.json"
+        if not wav.exists():
+            raise FileNotFoundError("audio.wav tidak ada di folder rekaman")
+        src = main_f if main_f.exists() else raw_f
+        segments = json.loads(src.read_text(encoding="utf-8"))
+        emit("state", {"state": "processing", "dir": folder.name})
+        emit("stage", {"stage": "speakers"})
+        segments = diarize.run_file(wav, segments, num_speakers, float(cfg.get("diarize_threshold", 0.5)),
+                                    lambda m: emit("status", {"message": m}))
+        write_transcripts(folder, segments)
+        if raw_f.exists():   # label juga dipakai saat "Proses ulang AI"
+            by_id = {s["id"]: s.get("speaker") for s in segments}
+            raw = json.loads(raw_f.read_text(encoding="utf-8"))
+            for s in raw:
+                s["speaker"] = by_id.get(s["id"], s.get("speaker"))
+            _write_json(folder, "transcript_raw.json", raw)
+        emit("speakers", {"segments": segments, "names": diarize.load_names(folder), "dir": folder.name})
+        emit("stage", {"stage": "done"})
+    except Exception as e:
+        emit("error", {"message": f"Deteksi pembicara gagal: {e}"})
+    finally:
+        emit("state", {"state": "done"})
+
+
+def rename_speakers(folder: Path, names: dict) -> dict:
+    """Simpan nama pembicara dan tulis ulang transkrip bila sudah ada."""
+    names = diarize.save_names(folder, {**diarize.load_names(folder), **names})
+    f = folder / "transcript.json"
+    if f.exists():
+        write_transcripts(folder, json.loads(f.read_text(encoding="utf-8")))
+    return names

@@ -2,15 +2,15 @@
 
 [Bahasa Indonesia](README.md) · **English**
 
-[![Release](https://img.shields.io/github/v/release/mudzofars/-Audio-Text-Summary-Analysis-ATSA-)](https://github.com/mudzofars/-Audio-Text-Summary-Analysis-ATSA-/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/mudzofars/-Audio-Text-Summary-Analysis-ATSA-/total)](https://github.com/mudzofars/-Audio-Text-Summary-Analysis-ATSA-/releases)
+[![Release](https://img.shields.io/github/v/release/mudzofars/-ATSA-)](https://github.com/mudzofars/-ATSA-/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/mudzofars/-ATSA-/total)](https://github.com/mudzofars/-ATSA-/releases)
 ![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?logo=windows)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![Stars](https://img.shields.io/github/stars/mudzofars/-Audio-Text-Summary-Analysis-ATSA-?style=social)](https://github.com/mudzofars/-Audio-Text-Summary-Analysis-ATSA-/stargazers)
+[![Stars](https://img.shields.io/github/stars/mudzofars/-ATSA-?style=social)](https://github.com/mudzofars/-ATSA-/stargazers)
 
 Record audio from Zoom, Teams, YouTube or an online lecture and get a **live transcript** plus an **automatic summary / meeting notes**. Transcription runs locally on your laptop (Whisper). For the AI part you can use the Claude API, a Claude Pro or ChatGPT Plus subscription, offline Ollama, or free AI chat sites.
 
-<p align="center"><a href="https://github.com/mudzofars/-Audio-Text-Summary-Analysis-ATSA-/releases/latest"><img alt="Download for Windows" src="https://img.shields.io/badge/Download%20for%20Windows-ATSA--setup.exe-4f8cff?style=for-the-badge&logo=windows&logoColor=white"></a></p>
+<p align="center"><a href="https://github.com/mudzofars/-ATSA-/releases/latest"><img alt="Download for Windows" src="https://img.shields.io/badge/Download%20for%20Windows-ATSA--setup.exe-4f8cff?style=for-the-badge&logo=windows&logoColor=white"></a></p>
 
 ![ATSA: audio sources, live transcript and detected context](docs/images/screenshot.png)
 
@@ -21,6 +21,7 @@ An OBS-style recorder for audio only, on Windows: pick **specific apps** (Zoom, 
 * **audio.wav**: the original 48 kHz stereo recording
 * **live transcript**: appears a few seconds after the words are spoken (local Whisper, GPU when available)
 * **automatic context detection**: the AI recognizes the topic and terms, and the glossary is fed back to Whisper to prevent mishearings
+* **who said what** (speaker diarization): *Pembicara 1/2/…* (Speaker 1/2) labels live, refined after Stop, renamable; runs offline on CPU
 * **personal dictionary**: fix a misheard term straight from the transcript; ATSA remembers it for future recordings
 * **transcript correction** using the full context after the recording ends
 * **Markdown summary / minutes**: key points, decisions, action items, glossary
@@ -36,6 +37,7 @@ An OBS-style recorder for audio only, on Windows: pick **specific apps** (Zoom, 
 * **Can be free:** without an API key, summaries are made with the free tiers of ChatGPT/Gemini/Claude (manual mode) or a local Ollama model.
 * **Per-app capture:** record only the Zoom audio, without WhatsApp notifications or music from other apps.
 * **Good with technical jargon:** automatic context plus the personal dictionary reduce mishearings.
+* **Knows who spoke:** local speaker diarization, no token or upload; the summary names who owns each action item.
 * **No meeting bot:** no "notetaker" participant joins your call.
 
 A visual walkthrough is in [docs/alur-sistem.html](docs/alur-sistem.html) (Indonesian), also under **Alur sistem** in the app. 30-second vertical videos: [dark](docs/ATSA-alur-sistem-vertikal.mp4) · [light](docs/ATSA-alur-sistem-vertikal-light.mp4).
@@ -51,7 +53,7 @@ A visual walkthrough is in [docs/alur-sistem.html](docs/alur-sistem.html) (Indon
 
 ## Quick install (installer)
 
-Download `ATSA-setup-<version>.exe` from [Releases](https://github.com/mudzofars/-Audio-Text-Summary-Analysis-ATSA-/releases), run it, and open **ATSA** from the Start Menu or desktop. No Python, no .NET and no admin rights needed (installs to `%LOCALAPPDATA%\Programs\ATSA`).
+Download `ATSA-setup-<version>.exe` from [Releases](https://github.com/mudzofars/-ATSA-/releases), run it, and open **ATSA** from the Start Menu or desktop. No Python, no .NET and no admin rights needed (installs to `%LOCALAPPDATA%\Programs\ATSA`).
 
 * If the PC has an NVIDIA card, tick **NVIDIA GPU acceleration**: the installer downloads the CUDA libraries (±1.5 GB). Updating later by running a newer installer over the old one does not download them again.
 * Set the (optional) Claude API key via Start Menu → **Atur API key (.env)**. Without a key, use **AI: Manual**.
@@ -84,6 +86,16 @@ Choose **AI: Manual**. ATSA only records and transcribes on your computer, witho
 ### Personal dictionary (Kamus pribadi)
 
 When the live transcript gets a term wrong (e.g. "eich ji ai" instead of **HGI**): select the wrong text, or click a word underlined in yellow, then click **✎ Koreksi**, type the correct spelling and press Enter. The fix applies immediately to the transcript and to the following sentences, the correct spelling is fed to Whisper as *hotwords*, and the AI is told to use it. Entries are stored in `vocab.json` and used in every future recording. Manage them in the **Kamus pribadi** card on the right.
+
+### Who said what (speaker diarization)
+
+While recording, each sentence gets a colored **Pembicara 1**, **Pembicara 2**… (Speaker N) label as a quick estimate. After Stop, ATSA re-analyzes the whole `audio.wav` and refines the labels before correction and summary, so the summary can say who said what and who owns each action item.
+
+* **Rename:** click a label (in the transcript or the **Pembicara** card), type e.g. *Dr. Lee*, press Enter. Names go into `transcript.txt`/`.srt` and the AI chat prompt; click **Proses ulang AI** so the summary uses them. Stored in `speakers.json`.
+* **Number of speakers:** the **Pembicara** dropdown on the left. Auto works for most cases; pick a number when you know it (e.g. a 2-person interview) for better accuracy. *Tanpa label* turns it off.
+* **Old recordings:** open from history and click **Deteksi pembicara**.
+
+Runs locally on CPU with [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (pyannote segmentation 3.0 + WeSpeaker ResNet34): no PyTorch, no HuggingFace token, no audio leaves your PC. About 5 seconds per minute of audio. The models (~28 MB) ship with the installer; from source they download on first use. Labels can be wrong with similar voices, overlapping speech or poor audio.
 
 ### Layout
 

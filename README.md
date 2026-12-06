@@ -2,15 +2,15 @@
 
 **Bahasa Indonesia** · [English](README.en.md)
 
-[![Rilis](https://img.shields.io/github/v/release/mudzofars/-Audio-Text-Summary-Analysis-ATSA-?label=rilis)](https://github.com/mudzofars/-Audio-Text-Summary-Analysis-ATSA-/releases/latest)
-[![Unduhan](https://img.shields.io/github/downloads/mudzofars/-Audio-Text-Summary-Analysis-ATSA-/total?label=unduhan)](https://github.com/mudzofars/-Audio-Text-Summary-Analysis-ATSA-/releases)
+[![Rilis](https://img.shields.io/github/v/release/mudzofars/-ATSA-?label=rilis)](https://github.com/mudzofars/-ATSA-/releases/latest)
+[![Unduhan](https://img.shields.io/github/downloads/mudzofars/-ATSA-/total?label=unduhan)](https://github.com/mudzofars/-ATSA-/releases)
 ![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?logo=windows)
 [![Lisensi MIT](https://img.shields.io/badge/lisensi-MIT-green)](LICENSE)
-[![Stars](https://img.shields.io/github/stars/mudzofars/-Audio-Text-Summary-Analysis-ATSA-?style=social)](https://github.com/mudzofars/-Audio-Text-Summary-Analysis-ATSA-/stargazers)
+[![Stars](https://img.shields.io/github/stars/mudzofars/-ATSA-?style=social)](https://github.com/mudzofars/-ATSA-/stargazers)
 
 Rekam audio dari Zoom, Teams, YouTube, atau kuliah online, lalu dapatkan **transkrip live** dan **ringkasan/notulen otomatis**. Transkripsi berjalan lokal di laptop (Whisper). Untuk AI bisa pakai Claude API, langganan Claude Pro atau ChatGPT Plus, Ollama offline, atau gratis lewat AI chat.
 
-<p align="center"><a href="https://github.com/mudzofars/-Audio-Text-Summary-Analysis-ATSA-/releases/latest"><img alt="Download untuk Windows" src="https://img.shields.io/badge/Download%20untuk%20Windows-ATSA--setup.exe-4f8cff?style=for-the-badge&logo=windows&logoColor=white"></a></p>
+<p align="center"><a href="https://github.com/mudzofars/-ATSA-/releases/latest"><img alt="Download untuk Windows" src="https://img.shields.io/badge/Download%20untuk%20Windows-ATSA--setup.exe-4f8cff?style=for-the-badge&logo=windows&logoColor=white"></a></p>
 
 ![Tampilan ATSA: sumber audio, transkrip live, dan konteks yang terdeteksi](docs/images/screenshot.png)
 
@@ -21,6 +21,7 @@ Perekam audio ala OBS khusus audio untuk Windows: pilih **aplikasi tertentu** (Z
 * **audio.wav**: rekaman asli 48 kHz stereo
 * **transkrip live**: muncul beberapa detik setelah diucapkan (Whisper lokal, GPU bila ada)
 * **deteksi konteks otomatis**: AI mengenali topik dan istilah, lalu glosariumnya diumpankan balik ke Whisper supaya tidak salah dengar
+* **siapa bicara apa** (speaker diarization): label *Pembicara 1/2/…* live, dirapikan setelah Stop, bisa diganti nama; offline di CPU
 * **kamus pribadi**: koreksi istilah yang salah dengar langsung dari transkrip; ATSA mengingatnya untuk rekaman berikutnya
 * **koreksi transkrip** berdasarkan konteks penuh setelah rekaman selesai
 * **ringkasan/notulen** Markdown: poin penting, keputusan, tindak lanjut, glosarium
@@ -36,6 +37,7 @@ Perekam audio ala OBS khusus audio untuk Windows: pilih **aplikasi tertentu** (Z
 * **Bisa gratis:** tanpa API key, ringkasan dibuat lewat ChatGPT/Gemini/Claude versi gratis (mode manual), atau Ollama lokal.
 * **Rekam per aplikasi:** hanya suara Zoom, tanpa notifikasi WhatsApp atau musik dari aplikasi lain.
 * **Paham Bahasa Indonesia** dan istilah teknis: konteks otomatis + kamus pribadi mengurangi salah dengar.
+* **Tahu siapa bicara:** deteksi pembicara jalan lokal, tanpa token atau upload; ringkasan menyebut siapa PIC-nya.
 * **Tanpa bot di meeting:** tidak ada peserta "notetaker" yang ikut masuk ke rapat.
 
 Penjelasan visual alurnya ada di [docs/alur-sistem.html](docs/alur-sistem.html), atau buka menu **Alur sistem** di aplikasi. Versi video vertikal 30 detik: [gelap](docs/ATSA-alur-sistem-vertikal.mp4) · [terang](docs/ATSA-alur-sistem-vertikal-light.mp4).
@@ -53,7 +55,7 @@ Penjelasan visual alurnya ada di [docs/alur-sistem.html](docs/alur-sistem.html),
 
 ## Instalasi cepat (installer)
 
-Unduh `ATSA-setup-<versi>.exe` dari halaman [Releases](https://github.com/mudzofars/-Audio-Text-Summary-Analysis-ATSA-/releases), jalankan, lalu buka **ATSA** dari Start Menu atau desktop. Tidak perlu Python atau .NET, dan tidak perlu hak admin (terpasang di `%LOCALAPPDATA%\Programs\ATSA`).
+Unduh `ATSA-setup-<versi>.exe` dari halaman [Releases](https://github.com/mudzofars/-ATSA-/releases), jalankan, lalu buka **ATSA** dari Start Menu atau desktop. Tidak perlu Python atau .NET, dan tidak perlu hak admin (terpasang di `%LOCALAPPDATA%\Programs\ATSA`).
 
 * Bila PC punya kartu NVIDIA, centang **Akselerasi GPU NVIDIA**: installer mengunduh pustaka CUDA (±1,5 GB).
 * API key Claude (opsional) diisi lewat Start Menu → **Atur API key (.env)**. Tanpa key, pakai mode **AI: Manual**.
@@ -107,6 +109,16 @@ Koreksinya langsung berlaku:
 
 Semua entri tersimpan di `vocab.json` dan dipakai di setiap rekaman berikutnya. Kelola lewat kartu **Kamus pribadi** di panel kanan: tambah istilah (`HGI`, atau `eich ji ai = HGI`) atau hapus dengan ×. Usulan "Kemungkinan salah dengar" dari AI juga bisa langsung disetujui dengan tombol ✓.
 
+### Siapa bicara apa (deteksi pembicara)
+
+Saat merekam, tiap kalimat diberi label **Pembicara 1**, **Pembicara 2**, dst. dengan warna berbeda (perkiraan cepat). Setelah Stop, ATSA menganalisis ulang seluruh `audio.wav` dan merapikan labelnya sebelum koreksi dan ringkasan, sehingga ringkasan bisa menyebut siapa menyampaikan apa dan siapa PIC tindak lanjut.
+
+* **Ganti nama:** klik label (di transkrip atau kartu **Pembicara** di kanan), ketik mis. *Pak Budi*, Enter. Nama ikut di `transcript.txt`/`.srt` dan prompt AI chat; klik **Proses ulang AI** agar ringkasan memakai nama baru. Tersimpan di `speakers.json`.
+* **Jumlah pembicara:** dropdown **Pembicara** di kiri. *Deteksi otomatis* cocok untuk umumnya; bila jumlah orang diketahui (mis. wawancara 2 orang), pilih angkanya supaya lebih akurat. *Tanpa label* mematikan fitur ini.
+* **Rekaman lama:** buka dari Riwayat lalu klik **Deteksi pembicara**.
+
+Berjalan lokal di CPU dengan [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (pyannote segmentation 3.0 + WeSpeaker ResNet34), tanpa PyTorch, tanpa token HuggingFace, dan tanpa mengirim audio ke mana pun. Kecepatan ±5 detik per menit audio. Model (±28 MB) sudah termasuk di installer; dari kode sumber diunduh otomatis saat pertama dipakai. Label otomatis bisa keliru bila suara mirip, bicara bersamaan, atau kualitas audio buruk.
+
 ### Tata letak
 
 Lebar panel kiri dan kanan bisa digeser lewat garis pembatasnya (klik dua kali untuk reset), dan tiap panel bisa disembunyikan dengan ⟨ / ⟩ supaya transkrip lebih lebar. Di jendela sempit, panel otomatis menjadi 2 kolom, lalu 1 kolom dengan transkrip di atas.
@@ -127,6 +139,9 @@ Lebar panel kiri dan kanan bisa digeser lewat garis pembatasnya (klik dua kali u
 |`codex\_effort`|`low`|tingkat penalaran Codex (`low` / `medium` / `high`); makin tinggi makin lambat dan makin boros kuota|
 |`ollama\_model`|`qwen3:8b`|model lokal untuk mode `offline`|
 |`ollama\_model\_live`|kosong|model lokal untuk konteks live; kosong = konteks live mati (hemat VRAM)|
+|`diarization`|`true`|deteksi pembicara (label *Pembicara N*)|
+|`num\_speakers`|`0`|jumlah pembicara; `0` = otomatis|
+|`diarize\_threshold`|`0.5`|ambang clustering final; makin kecil makin banyak pembicara terpisah|
 |`summary\_language`|`Indonesia`|bahasa ringkasan|
 |`port`|`8765`|port UI lokal|
 
@@ -141,6 +156,7 @@ atsa/llm.py         Claude / Claude Code / Codex / Ollama: deteksi konteks, kore
 atsa/session.py     orkestrasi satu sesi rekaman
 atsa/handoff.py     prompt siap-tempel untuk AI chat (mode manual)
 atsa/vocab.py       kamus pribadi: koreksi istilah dari pengguna (vocab.json)
+atsa/diarize.py     deteksi pembicara lokal (sherpa-onnx), nama di speakers.json
 native/ProcLoopback/       helper C# WASAPI process loopback -> PCM ke stdout
 web/index.html             antarmuka
 docs/alur-sistem.html      animasi penjelasan alur
@@ -179,7 +195,7 @@ ATSA adalah proyek independen dan tidak berafiliasi dengan Anthropic, OpenAI, Go
 
 ## Kontribusi
 
-Laporan bug, ide fitur, dan pull request sangat diterima. Lihat [CONTRIBUTING.md](CONTRIBUTING.md), atau mampir ke [Discussions](https://github.com/mudzofars/-Audio-Text-Summary-Analysis-ATSA-/discussions) untuk tanya jawab. Kalau ATSA bermanfaat, beri ⭐ supaya lebih banyak orang menemukannya.
+Laporan bug, ide fitur, dan pull request sangat diterima. Lihat [CONTRIBUTING.md](CONTRIBUTING.md), atau mampir ke [Discussions](https://github.com/mudzofars/-ATSA-/discussions) untuk tanya jawab. Kalau ATSA bermanfaat, beri ⭐ supaya lebih banyak orang menemukannya.
 
 ## Lisensi
 

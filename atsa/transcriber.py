@@ -21,7 +21,7 @@ from typing import Callable
 
 import numpy as np
 
-from . import vocab
+from . import diarize, vocab
 
 ASR_SR = 16000
 FRAME = 480  # 30 ms
@@ -72,6 +72,7 @@ class Segment:
     language: str = ""
     corrected: str | None = None
     words_low: list[str] = field(default_factory=list)
+    speaker: int | None = None   # indeks pembicara (perkiraan live; diganti hasil diarisasi final)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -205,6 +206,8 @@ class LiveTranscriber:
         self.model = None
         self.model_name = ""
         self.device = ""
+        self.speakers = (diarize.LiveSpeakers(int(cfg.get("num_speakers") or 0), float(cfg.get("diarize_live_sim", 0.6)))
+                         if cfg.get("diarization", True) else None)
 
     # ---- dipanggil oleh session ----
     def start(self) -> None:
@@ -299,9 +302,12 @@ class LiveTranscriber:
                 continue
             conf = float(np.exp(max(s.avg_logprob, -5)))
             low = [w.word.strip() for w in (s.words or []) if w.probability < 0.45]
+            spk = None
+            if self.speakers and self.speakers.ok:
+                spk = self.speakers.assign(audio[int(s.start * ASR_SR):int(s.end * ASR_SR)])
             seg = Segment(id=len(self.segments), start=round(offset + s.start, 2),
                           end=round(offset + s.end, 2), text=text,
-                          confidence=round(conf, 3), language=info.language, words_low=low)
+                          confidence=round(conf, 3), language=info.language, words_low=low, speaker=spk)
             self.segments.append(seg)
             self.on_segment(seg)
         # kunci bahasa setelah deteksi yang yakin, agar tidak "loncat" bahasa

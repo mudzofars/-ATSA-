@@ -140,6 +140,18 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .vocab div span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .vocab s{color:var(--muted)}
 .vocab button{padding:0 7px;font-size:12px;line-height:18px}
+/* Pembicara (diarization) */
+.seg[data-spk]{border-left:3px solid var(--sc,transparent);padding-left:6px;margin-left:-9px}
+.spk{display:inline-block;font-size:11px;font-weight:600;line-height:16px;padding:0 7px;margin:0 6px 2px 0;border-radius:9px;
+  color:#0f1115;background:var(--sc);cursor:pointer;user-select:none;vertical-align:1px}
+.spk:hover{filter:brightness(1.15)}
+.spklist{display:flex;flex-direction:column;gap:5px;font-size:13px}
+.spklist div{display:flex;align-items:center;gap:6px}
+.spklist .n{color:var(--muted);font-size:12px;margin-left:auto}
+#spkPop{position:fixed;z-index:21;display:none;width:min(260px,calc(100vw - 24px));background:var(--panel);border:1px solid var(--accent);border-radius:10px;padding:12px;box-shadow:0 10px 30px #000a}
+#spkPop label{display:block;font-size:11px;color:var(--muted);margin-bottom:4px;text-transform:uppercase;letter-spacing:.5px}
+#spkPop .act{display:flex;gap:6px;margin-top:8px}
+#spkPop .act button:first-child{flex:1;background:var(--accent);border-color:var(--accent);color:#fff}
 .vadd{display:flex;gap:6px;margin-top:8px}
 .vadd button{white-space:nowrap}
 #cMis button{padding:0 6px;font-size:11px;line-height:16px;margin-left:6px}
@@ -181,6 +193,12 @@ button:disabled{opacity:.45;cursor:not-allowed}
         <option value="offline">AI: Offline — model lokal Ollama (gratis)</option>
         <option value="manual">AI: Manual — kirim ke ChatGPT/Gemini/Claude (gratis, tanpa API)</option>
       </select>
+      <select id="speakers" title="Deteksi pembicara (lokal). Isi jumlahnya bila tahu, hasilnya lebih akurat.">
+        <option value="auto">Pembicara: deteksi otomatis</option><option value="2">Pembicara: 2 orang</option>
+        <option value="3">Pembicara: 3 orang</option><option value="4">Pembicara: 4 orang</option>
+        <option value="5">Pembicara: 5 orang</option><option value="6">Pembicara: 6 orang</option>
+        <option value="off">Pembicara: tanpa label</option>
+      </select>
     </div>
     <div class="meter" id="master"><i></i></div>
     <div class="big">
@@ -218,6 +236,10 @@ button:disabled{opacity:.45;cursor:not-allowed}
       <div class="card"><h3>Ringkasan berjalan</h3><div class="v" id="cSofar" style="font-size:13px">—</div></div>
       <div class="card"><h3>Glosarium (dipakai Whisper)</h3><div class="chips" id="cGloss"><span>—</span></div></div>
       <div class="card"><h3>Kemungkinan salah dengar</h3><div id="cMis" class="mh">—</div></div>
+      <div class="card" id="spkCard" hidden><h3>Pembicara</h3>
+        <div class="spklist" id="spkList"></div>
+        <div class="mh" style="margin-top:6px">Klik label untuk mengganti nama (mis. <i>Pak Budi</i>). Nama ikut di transkrip &amp; ringkasan.</div>
+      </div>
       <div class="card"><h3>Kamus pribadi</h3>
         <div class="mh" style="margin-bottom:6px">Salah dengar? Blok teksnya di transkrip lalu klik <b style="color:var(--accent)">✎ Koreksi</b>. Koreksi dipakai Whisper &amp; AI di semua rekaman berikutnya.</div>
         <div class="vocab" id="vocab"></div>
@@ -243,6 +265,10 @@ button:disabled{opacity:.45;cursor:not-allowed}
   <label for="fixRight">Seharusnya</label><input type="text" id="fixRight" placeholder="ejaan yang benar">
   <div class="act"><button id="fixSave">Simpan &amp; terapkan</button><button id="fixCancel">Batal</button></div>
   <small>Disimpan di kamus pribadi: transkrip ini langsung diperbaiki, dan Whisper serta AI memakai ejaan ini ke depannya.</small>
+</div>
+<div id="spkPop" role="dialog" aria-label="Nama pembicara">
+  <label for="spkName" id="spkLbl">Nama pembicara</label><input type="text" id="spkName" placeholder="mis. Pak Budi">
+  <div class="act"><button id="spkSave">Simpan</button><button id="spkReset" title="Kembali ke label otomatis">Reset</button></div>
 </div>
 
 <script>
@@ -304,7 +330,7 @@ $("#rec").onclick = async () => {
   resetView();
   const r = await api("/api/start", {
     sources:[...selected.values()].map(s => ({id:s.id, kind:s.kind, pid:s.pid, device:s.device, label:s.label, gain:s.gain})),
-    name:$("#name").value, hint:$("#hint").value, language:$("#language").value, whisper_model:$("#model").value, llm_preset:$("#llmPreset").value,
+    name:$("#name").value, hint:$("#hint").value, language:$("#language").value, whisper_model:$("#model").value, llm_preset:$("#llmPreset").value, speakers:$("#speakers").value,
   });
   if (r.error) setStatus("⚠ " + r.error); else currentDir = r.dir;
 };
@@ -325,27 +351,93 @@ function setState(s){
 function setStatus(m){ $("#status").textContent = m; }
 function stage(i){ document.querySelectorAll("#stages div").forEach((d,k)=>{ d.className = k<i ? "done" : k===i ? "on" : ""; }); }
 function resetView(){
-  segEls.clear(); summaryText = "";
+  segEls.clear(); segData.clear(); spkNames = {}; summaryText = ""; $("#spkCard").hidden = true;
   $("#transcript").innerHTML = ""; $("#summary").innerHTML = ""; $("#filesCard").hidden = true; $("#chatCard").hidden = true;
   ["#cTopic","#cSofar"].forEach(s=>$(s).textContent="—"); $("#cDomain").textContent=""; $("#cGloss").innerHTML="<span>—</span>"; $("#cMis").textContent="—";
   showTab("T");
 }
 
 // ------------------------------------------------------------ render transkrip
+// ---- pembicara: label "Pembicara N" (atau nama), warna per orang, chip muncul saat ganti pembicara
+let segData = new Map(), spkNames = {};
+const SPK_COLORS = ["#4f8cff","#3ccf8e","#ffb547","#ff7ab6","#a78bfa","#4dd0e1","#ff8a65","#c6e06b"];
+const spkColor = k => SPK_COLORS[k % SPK_COLORS.length];
+const spkLabel = k => spkNames[k] || `Pembicara ${+k + 1}`;
+const spkCount = () => new Set([...segData.values()].map(s => s.speaker).filter(k => k != null)).size;
 function segHTML(s){
   let text = esc(s.text);
   for (const w of (s.words_low||[])) if (w.length>2) text = text.replace(esc(w), `<mark title="confidence rendah">${esc(w)}</mark>`);
   if (s.corrected && s.corrected !== s.text) text = `<span class="old">${esc(s.text)}</span><span class="fix">${esc(s.corrected)}</span>`;
-  return `<div class="ts">${fmt(s.start)}</div><div class="tx">${text}</div>`;
+  let chip = "";
+  if (s.speaker != null && spkCount() > 1 && segData.get(s.id - 1)?.speaker !== s.speaker)
+    chip = `<span class="spk" data-spk="${s.speaker}" style="--sc:${spkColor(s.speaker)}" title="Klik untuk mengganti nama">${esc(spkLabel(s.speaker))}</span>`;
+  return `<div class="ts">${fmt(s.start)}</div><div class="tx">${chip}${text}</div>`;
+}
+function paintSeg(el, s){
+  el.className = "seg" + (s.confidence < 0.55 ? " low" : "");
+  const multi = s.speaker != null && spkCount() > 1;
+  if (multi){ el.dataset.spk = s.speaker; el.style.setProperty("--sc", spkColor(s.speaker)); }
+  else { delete el.dataset.spk; el.style.removeProperty("--sc"); }
+  el.innerHTML = segHTML(s);
 }
 function addSegment(s){
   const box = $("#transcript"), mid = $("#mid");
   const atBottom = mid.scrollHeight - mid.scrollTop - mid.clientHeight < 80;
+  const before = spkCount(), old = segData.get(s.id);
+  segData.set(s.id, s);
   let el = segEls.get(s.id);
   if (!el){ el = document.createElement("div"); segEls.set(s.id, el); box.appendChild(el); }
-  el.className = "seg" + (s.confidence < 0.55 ? " low" : "");
-  el.innerHTML = segHTML(s);
+  if (spkCount() !== before || (old && old.speaker !== s.speaker)) repaintAll();
+  else { paintSeg(el, s); const nx = segData.get(s.id + 1); if (nx) paintSeg(segEls.get(nx.id), nx); }
   if (atBottom) mid.scrollTop = mid.scrollHeight;
+  if (!spkRaf) spkRaf = requestAnimationFrame(() => { spkRaf = 0; renderSpeakers(); });
+}
+let spkRaf = 0;
+function repaintAll(){
+  for (const [id, s] of segData) paintSeg(segEls.get(id), s);
+  renderSpeakers();
+}
+function renderSpeakers(){
+  const counts = {};
+  for (const s of segData.values()) if (s.speaker != null) counts[s.speaker] = (counts[s.speaker]||0) + 1;
+  const ks = Object.keys(counts).sort((a,b) => a-b);
+  $("#spkCard").hidden = ks.length < 2;
+  $("#spkList").innerHTML = ks.map(k => `<div><span class="spk" data-spk="${k}" style="--sc:${spkColor(+k)}">${esc(spkLabel(k))}</span><span class="n">${counts[k]} segmen</span></div>`).join("");
+}
+function openSpk(k, rect){
+  const pop = $("#spkPop"); pop.dataset.k = k;
+  $("#spkLbl").textContent = `Nama untuk ${spkNames[k] ? spkNames[k] + ` (Pembicara ${+k+1})` : `Pembicara ${+k+1}`}`;
+  $("#spkName").value = spkNames[k] || ""; pop.style.display = "block";
+  const w = pop.offsetWidth, h = pop.offsetHeight;
+  pop.style.left = Math.max(12, Math.min(innerWidth - w - 12, rect.left)) + "px";
+  pop.style.top = Math.max(12, Math.min(innerHeight - h - 12, rect.bottom + 6)) + "px";
+  $("#spkName").focus(); $("#spkName").select();
+}
+async function saveSpk(name){
+  const k = $("#spkPop").dataset.k; $("#spkPop").style.display = "none";
+  if (!currentDir) return;
+  const r = await api(`/api/speakers/${encodeURIComponent(currentDir)}`, {names: {[k]: name}});
+  if (r.error || !r.names) { setStatus("⚠ " + (r.error || "Gagal menyimpan nama.")); return; }
+  spkNames = r.names; repaintAll();
+  setStatus(name ? `Pembicara ${+k+1} sekarang "${name}". Transkrip diperbarui; klik Proses ulang AI agar ringkasan memakai nama ini.` : `Nama Pembicara ${+k+1} di-reset.`);
+}
+document.addEventListener("click", e => { const c = e.target.closest(".spk"); if (c) openSpk(c.dataset.spk, c.getBoundingClientRect()); });
+$("#spkSave").onclick = () => saveSpk($("#spkName").value.trim());
+$("#spkReset").onclick = () => saveSpk("");
+$("#spkPop").addEventListener("keydown", e => { if (e.key==="Enter") $("#spkSave").click(); if (e.key==="Escape") $("#spkPop").style.display = "none"; });
+document.addEventListener("mousedown", e => { if (!e.target.closest("#spkPop,.spk")) $("#spkPop").style.display = "none"; });
+function applySpeakers(d){
+  if (d.names) spkNames = d.names;
+  for (const s of d.segments) segData.set(s.id, s);
+  for (const s of d.segments) if (!segEls.has(s.id)) addSegment(s);
+  repaintAll();
+  const n = spkCount(); if (n) setStatus(n > 1 ? `Terdeteksi ${n} pembicara. Klik label untuk mengganti nama.` : "Hanya satu pembicara terdeteksi.");
+}
+async function diarizeSaved(dir){
+  const opt = $("#speakers").value;
+  const r = await api(`/api/diarize/${encodeURIComponent(dir)}`, {speakers: opt === "off" ? "auto" : opt});
+  if (r.error) { setStatus("⚠ " + r.error); return; }
+  currentDir = dir; showTab("T"); stage(1);
 }
 
 function renderContext(c){
@@ -389,6 +481,7 @@ function renderFiles(dir, files){
   $("#files").innerHTML = files.map(f=>`<a href="/api/recordings/${encodeURIComponent(dir)}/${encodeURIComponent(f)}" target="_blank">${esc(f)}</a>`).join("")
     + `<div style="display:flex;gap:6px;margin-top:6px"><button onclick="api('/api/open-folder/${encodeURIComponent(dir)}',{})">Buka folder</button>`
     + (files.includes("transcript_raw.json") ? `<button onclick="reprocessAI('${esc(dir)}')" title="Ulangi konteks, koreksi, dan ringkasan dengan preset AI yang dipilih">Proses ulang AI</button>` : "")
+    + (files.includes("audio.wav") && files.some(f => /^transcript/.test(f)) ? `<button onclick="diarizeSaved('${esc(dir)}')" title="Deteksi siapa bicara kapan dari audio.wav (lokal). Jumlah orang mengikuti pilihan 'Pembicara' di kiri.">${spkCount() > 1 ? "Deteksi ulang pembicara" : "Deteksi pembicara"}</button>` : "")
     + `</div>`;
   if (files.some(f => /^transcript/.test(f))) prepareChat(dir);
 }
@@ -451,7 +544,8 @@ async function openRecording(i){
   if (state==="recording"||state==="paused"||state==="processing") return;
   resetView(); currentDir = i.dir;
   const get = f => fetch(`/api/recordings/${encodeURIComponent(i.dir)}/${f}`).then(r => r.ok ? r.text() : "");
-  const tj = await get("transcript.json"); if (tj) JSON.parse(tj).forEach(addSegment);
+  const sj = await get("speakers.json"); if (sj) try { spkNames = JSON.parse(sj); } catch {}
+  const tj = (await get("transcript.json")) || (await get("transcript_raw.json")); if (tj) JSON.parse(tj).forEach(addSegment);
   const cj = await get("context.json"); if (cj) renderContext(JSON.parse(cj));
   const sm = (await get("summary.md")) || (await get("summary_chat.md")); if (sm){ $("#summary").innerHTML = md(sm); }
   renderFiles(i.dir, i.files||[]);
@@ -498,6 +592,7 @@ $("#fixSave").onclick = async () => {
 $("#fixPop").addEventListener("keydown", e => { if (e.key==="Enter") $("#fixSave").click(); if (e.key==="Escape") closeFix(); });
 document.addEventListener("mousedown", e => { if (!e.target.closest("#fixPop,#fixBtn")) { closeFix(); $("#fixBtn").style.display = "none"; } });
 $("#transcript").addEventListener("mouseup", e => {
+  if (e.target.closest(".spk")) return;
   if (e.target.tagName === "MARK") { openFix(e.target.textContent, e.target.getBoundingClientRect()); return; }
   setTimeout(() => {
     const sel = getSelection(), txt = sel.toString().trim();
@@ -550,8 +645,9 @@ es.addEventListener("status", e => setStatus(JSON.parse(e.data).message));
 es.addEventListener("error", e => { if (e.data) setStatus("⚠ " + JSON.parse(e.data).message); });
 es.addEventListener("segment", e => addSegment(JSON.parse(e.data)));
 es.addEventListener("context", e => renderContext(JSON.parse(e.data)));
+es.addEventListener("speakers", e => applySpeakers(JSON.parse(e.data)));
 es.addEventListener("corrections", e => { const d = JSON.parse(e.data); d.segments.forEach(addSegment); setStatus(`${d.items.length} koreksi konteks diterapkan.`); });
-es.addEventListener("stage", e => { const s = JSON.parse(e.data).stage; stage({transcribe:1, context:2, summary:3, done:4}[s]); if (s==="summary") showTab("S"); });
+es.addEventListener("stage", e => { const s = JSON.parse(e.data).stage; stage({transcribe:1, speakers:1, context:2, summary:3, done:4}[s]); if (s==="summary") showTab("S"); });
 es.addEventListener("summary_delta", e => { summaryText += JSON.parse(e.data).text; $("#summary").innerHTML = md(summaryText); });
 es.addEventListener("done", async e => {
   const d = JSON.parse(e.data); setStatus(`Selesai · ${d.meta.segments} segmen · ${d.meta.corrections} koreksi · tersimpan di recordings/${d.dir}`);
@@ -600,6 +696,10 @@ es.addEventListener("levels", e => {
   $("#language").value = c.config.language; $("#model").value = c.config.whisper_model;
   $("#llmPreset").value = c.config.llm_preset || "standar"; badge();
   $("#llmPreset").onchange = () => { badge(); api("/api/config", {llm_preset: $("#llmPreset").value}); };
+  $("#speakers").value = c.config.diarization === false ? "off" : (c.config.num_speakers > 0 ? String(c.config.num_speakers) : "auto");
+  if (!$("#speakers").value) $("#speakers").value = "auto";
+  $("#speakers").onchange = () => { const v = $("#speakers").value;
+    api("/api/config", v === "off" ? {diarization: false} : {diarization: true, num_speakers: v === "auto" ? 0 : +v}); };
   setState(c.state); loadSources(); loadHistory(); api("/api/vocab").then(renderVocab);
 })();
 </script>

@@ -187,7 +187,10 @@ class ClaudeEngine:
             "## Poin Penting\nBullet, urut sesuai alur pembicaraan, sertakan angka/fakta penting.\n"
             "## Keputusan\n## Tindak Lanjut\nTabel: | Tugas | PIC | Tenggat |\n"
             "## Pertanyaan Terbuka\n## Glosarium\nIstilah penting beserta penjelasan singkat.\n"
-            "Rujuk timestamp [mm:ss] untuk poin yang penting. Jangan mengarang informasi yang tidak ada di transkrip."
+            "Rujuk timestamp [mm:ss] untuk poin yang penting. Jangan mengarang informasi yang tidak ada di transkrip.\n"
+            "Bila baris transkrip berlabel pembicara (mis. 'Pembicara 1: ...' atau sebuah nama), pakai label itu untuk "
+            "menyebut siapa menyampaikan apa dan siapa PIC tindak lanjut. Label otomatis bisa sesekali keliru; bila "
+            "nama asli seorang pembicara jelas dari percakapan (mis. disapa 'Pak Budi'), sebutkan namanya."
         )
         user = (
             (f"<petunjuk_pengguna>{user_hint}</petunjuk_pengguna>\n\n" if user_hint else "")

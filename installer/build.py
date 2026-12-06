@@ -90,13 +90,19 @@ def app_files() -> None:
     (STAGE / "docs").mkdir()
     shutil.copy2(ROOT / "docs" / "alur-sistem.html", STAGE / "docs" / "alur-sistem.html")
     shutil.copy2(HERE / "ATSA.bat", STAGE / "ATSA.bat")
+    # Model deteksi pembicara (±28 MB) dibundel agar langsung jalan offline
+    sys.path.insert(0, str(ROOT))
+    from atsa import diarize
+    if not diarize.ensure_models():
+        sys.exit("Model diarization gagal diunduh")
+    shutil.copytree(diarize.MODELS_DIR, STAGE / "models" / "diarization")
     shutil.copy2(HERE / "atsa.ico", STAGE / "atsa.ico")
 
 
 def smoke_test() -> None:
     step("Uji import di Python portabel")
     run([str(STAGE / "python" / "python.exe"), "-c",
-         "import app, faster_whisper, sounddevice, pycaw, anthropic; print('import ok')"], cwd=STAGE)
+         "import app, faster_whisper, sounddevice, pycaw, anthropic, sherpa_onnx; print('import ok')"], cwd=STAGE)
 
 
 def inno() -> None:

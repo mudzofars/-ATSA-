@@ -22,6 +22,11 @@ DEFAULTS = {
     "whisper_device": "auto",      # auto | cuda | cpu
     "language": "auto",            # auto | id | en | ...
     "beam_size": 5,
+    # Deteksi pembicara (speaker diarization, sherpa-onnx lokal; model ±34 MB diunduh sekali)
+    "diarization": True,           # label "Pembicara 1/2/..." live (perkiraan) + final setelah Stop
+    "num_speakers": 0,             # 0 = otomatis; isi bila jumlah pembicara diketahui (lebih akurat)
+    "diarize_threshold": 0.5,      # clustering final: makin kecil, makin banyak pembicara terpisah
+    "diarize_live_sim": 0.6,       # live: kemiripan suara minimum untuk dianggap orang yang sama
     # LLM (Claude) untuk deteksi konteks, koreksi, dan ringkasan
     # Preset biaya: hemat | standar | terbaik (lihat LLM_PRESETS) | offline (Ollama) | claude_code (langganan) | codex (langganan ChatGPT)
     # | manual (tanpa AI; transkrip dikirim sendiri ke ChatGPT/Gemini/Claude gratis). Isi llm_model_live /

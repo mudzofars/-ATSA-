@@ -109,6 +109,7 @@ def api_start():
     for k in ("language", "whisper_model", "llm_preset"):
         if body.get(k):
             cfg[k] = body[k]
+    _apply_speakers_opt(cfg, body.get("speakers"))
     try:
         log(f"[start] preset={cfg.get('llm_preset')} whisper={cfg.get('whisper_model')} sources={len(sources)}")
         _session = RecordingSession(cfg, sources, body.get("name", ""), body.get("hint", ""), emit)
@@ -297,6 +298,51 @@ def api_reprocess(dirname):
             _reprocessing.discard(dirname)
     log(f"[reprocess] {dirname} preset={cfg.get('llm_preset')}")
     threading.Thread(target=job, daemon=True, name="reprocess").start()
+    return jsonify({"ok": True})
+
+
+def _apply_speakers_opt(cfg: dict, opt) -> None:
+    """Pilihan UI 'Pembicara': auto | off | 2..8 -> diarization + num_speakers."""
+    if opt in (None, ""):
+        return
+    if str(opt) == "off":
+        cfg["diarization"] = False
+    else:
+        cfg["diarization"] = True
+        cfg["num_speakers"] = int(opt) if str(opt).isdigit() else 0
+
+
+@app.post("/api/speakers/<dirname>")
+def api_speakers_rename(dirname):
+    """Ganti nama pembicara: {"names": {"0": "Pak Budi"}} (nama kosong = kembali ke 'Pembicara N')."""
+    from atsa.session import rename_speakers
+    folder = _rec_folder(dirname)   # sesi live juga sudah punya folder sejak Rekam ditekan
+    names =(request.get_json(silent=True) or {}).get("names") or {}
+    return jsonify({"ok": True, "names": rename_speakers(folder, names)})
+
+
+@app.post("/api/diarize/<dirname>")
+def api_diarize(dirname):
+    """Deteksi pembicara untuk rekaman lama (dari audio.wav)."""
+    from atsa import diarize
+    from atsa.session import diarize_saved
+    folder = _rec_folder(dirname)
+    if not diarize.available():
+        return jsonify({"error": "Paket sherpa-onnx belum terpasang (pip install sherpa-onnx)."}), 400
+    if (_session and _session.state in ("recording", "paused", "processing")) or _reprocessing:
+        return jsonify({"error": "Masih ada proses yang berjalan."}), 409
+    cfg = dict(CFG)
+    opt = (request.get_json(silent=True) or {}).get("speakers")
+    num = int(opt) if str(opt).isdigit() else 0
+
+    def job():
+        _reprocessing.add(dirname)
+        try:
+            diarize_saved(folder, cfg, num, emit)
+        finally:
+            _reprocessing.discard(dirname)
+    log(f"[diarize] {dirname} speakers={num or 'auto'}")
+    threading.Thread(target=job, daemon=True, name="diarize").start()
     return jsonify({"ok": True})
 
 

@@ -36,6 +36,8 @@ Tugas:
    (mis. tenggat yang tidak disebut ditulis "tidak disebutkan").
 4. Saat mengoreksi salah dengar: hanya yang jelas tidak cocok dengan konteks. Jangan menerjemahkan,
    jangan merapikan gaya bicara, jangan mengganti sapaan/gelar.
+5. Bila baris transkrip berlabel pembicara ("Pembicara 1: ..." atau nama), pakai untuk menyebut siapa
+   menyampaikan apa dan siapa PIC. Label otomatis bisa sesekali keliru.
 """
 
 
