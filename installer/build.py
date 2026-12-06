@@ -14,7 +14,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-VERSION = "1.1.1"
+VERSION = "1.1.2"
 PY_VER = "3.12.10"   # rilis 3.12 terakhir yang punya paket embeddable
 PY_URL = f"https://www.python.org/ftp/python/{PY_VER}/python-{PY_VER}-embed-amd64.zip"
 
@@ -99,6 +99,15 @@ def app_files() -> None:
     shutil.copy2(HERE / "atsa.ico", STAGE / "atsa.ico")
 
 
+def precompile() -> None:
+    # .pyc dibundel supaya jalan pertama setelah instal tidak perlu mengompilasi ribuan file (dan dipindai
+    # antivirus satu per satu). unchecked-hash: tidak bergantung pada timestamp file setelah diinstal.
+    step("Prakompilasi .pyc")
+    py = STAGE / "python" / "python.exe"
+    subprocess.run([str(py), "-m", "compileall", "-q", "-j", "0", "--invalidation-mode", "unchecked-hash",
+                    "python/Lib/site-packages", "atsa", "app.py"], cwd=STAGE)   # error di file uji paket diabaikan
+
+
 def smoke_test() -> None:
     step("Uji import di Python portabel")
     run([str(STAGE / "python" / "python.exe"), "-c",
@@ -119,6 +128,7 @@ if __name__ == "__main__":
     python_packages()
     helper()
     app_files()
+    precompile()
     smoke_test()
     inno()
     out = next(DIST.glob(f"ATSA-setup-{VERSION}.exe"))

@@ -18,6 +18,13 @@ import webbrowser
 
 from pathlib import Path
 
+# Konsol Windows (cp1252) tidak bisa mencetak emoji/⚠: jangan sampai print() mematikan thread
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(errors="replace")
+    except Exception:
+        pass
+
 from flask import Flask, Response, abort, jsonify, request, send_from_directory
 
 from atsa.config import RECORDINGS_DIR, ROOT, WEB_DIR, load_config, load_env_file, save_config
@@ -65,6 +72,12 @@ def emit(event: str, data: dict) -> None:
 @app.get("/")
 def index():
     return send_from_directory(WEB_DIR, "index.html")
+
+
+@app.get("/<any('favicon.ico', 'icon-128.png', 'icon-256.png', 'manifest.webmanifest'):name>")
+def app_icon(name):
+    # ikon jendela & taskbar (Edge/Chrome --app memakai favicon/manifest halaman)
+    return send_from_directory(WEB_DIR, name, max_age=86400)
 
 
 @app.get("/docs/<path:name>")
@@ -397,7 +410,8 @@ def preload_whisper():
     from atsa.transcriber import load_whisper
     for attempt in range(1, 4):
         try:
-            _, name, dev = load_whisper(CFG.get("whisper_model", "auto"), CFG.get("whisper_device", "auto"))
+            _, name, dev = load_whisper(CFG.get("whisper_model", "auto"), CFG.get("whisper_device", "auto"),
+                                       lambda m: emit("status", {"message": m}))
             emit("status", {"message": f"Whisper siap: {name} ({dev})"})
             return
         except Exception as e:

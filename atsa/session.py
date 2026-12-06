@@ -117,6 +117,7 @@ class RecordingSession:
         """Proses file audio/video yang sudah ada: decode -> audio.wav -> Whisper -> pembicara -> AI."""
         self.state = "processing"
         self.emit("state", {"state": self.state, "dir": self.dir.name, "import": True})
+        self.transcriber.max_attempts = 4   # impor: jangan menunggu selamanya bila Whisper tak bisa dimuat
         self.transcriber.start()
         threading.Thread(target=self._run_import, daemon=True, name="import").start()
 
@@ -153,6 +154,11 @@ class RecordingSession:
                 if pct // 5 != last:
                     last = pct // 5
                     self.emit("import_progress", {"pct": pct, "pos": min(i + block, total) / 16000, "dur": self._duration})
+            tr = self.transcriber
+            while tr.model is None and not tr.load_failed and tr._worker.is_alive():
+                time.sleep(0.2)
+            if tr.load_failed or tr.model is None:
+                raise RuntimeError("model Whisper tidak bisa dimuat. Tutup ATSA lalu buka lagi, kemudian impor ulang.")
             self._finalize()
         except Exception as e:
             self.state = "error"

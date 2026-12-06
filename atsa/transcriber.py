@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import queue
+import shutil
 import sys
 import threading
 import time
@@ -22,6 +23,7 @@ from typing import Callable
 import numpy as np
 
 from . import diarize, vocab
+from .config import ROOT
 
 ASR_SR = 16000
 FRAME = 480  # 30 ms
@@ -83,8 +85,78 @@ class Segment:
 _MODEL_CACHE: dict[tuple, object] = {}
 _MODEL_LOCK = threading.Lock()
 
+# Salinan model milik ATSA (file biasa, bukan symlink cache HuggingFace). Cache HF di Windows memakai rantai
+# symlink yang bisa ditulis ulang aplikasi lain / versi huggingface_hub lain, lalu terbaca "Unable to open
+# file 'model.bin'" atau "snapshot incomplete". Dengan salinan sendiri, pemuatan tidak bergantung pada cache itu.
+WHISPER_DIR = ROOT / "models" / "whisper"
+_WHISPER_FILES = ("config.json", "preprocessor_config.json", "model.bin", "tokenizer.json",
+                  "vocabulary.json", "vocabulary.txt")
+_WHISPER_PATTERNS = ["config.json", "preprocessor_config.json", "model.bin", "tokenizer.json", "vocabulary.*"]
 
-def load_whisper(model_name: str = "auto", device: str = "auto"):
+
+def _model_dir_ok(d: Path) -> bool:
+    try:
+        return ((d / "model.bin").stat().st_size > 1_000_000 and (d / "config.json").is_file()
+                and (d / "tokenizer.json").is_file()
+                and ((d / "vocabulary.json").is_file() or (d / "vocabulary.txt").is_file()))
+    except OSError:
+        return False
+
+
+def _fill_from_hf_cache(repo: str, dst: Path) -> bool:
+    """Isi dst dari cache HF yang sudah ada: hardlink (tanpa tambahan ruang disk) atau salin."""
+    from huggingface_hub import snapshot_download
+    try:
+        snap = Path(snapshot_download(repo, local_files_only=True, allow_patterns=_WHISPER_PATTERNS))
+    except Exception as e:
+        print(f"[whisper] cache HF tidak terbaca ({e})")
+        return False
+    for name in _WHISPER_FILES:
+        src = snap / name
+        if not os.path.lexists(src):
+            continue
+        real = Path(os.path.realpath(src))
+        try:
+            os.link(real, dst / name)
+        except OSError:
+            shutil.copyfile(real, dst / name)
+    return _model_dir_ok(dst)
+
+
+def local_model_path(model_name: str, status: Callable[[str], None] | None = None) -> str:
+    """Path folder model berisi file biasa. Diisi sekali dari cache HF (hardlink) atau unduhan langsung."""
+    if Path(model_name).is_dir():
+        return model_name
+    from faster_whisper.utils import _MODELS
+    repo = _MODELS.get(model_name, model_name)
+    dst = WHISPER_DIR / model_name.replace("/", "--")
+    if _model_dir_ok(dst):
+        return str(dst)
+    tmp = dst.with_name(dst.name + ".tmp")
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True, exist_ok=True)
+    try:
+        if not _fill_from_hf_cache(repo, tmp):
+            from huggingface_hub import snapshot_download
+            if status:
+                status(f"Mengunduh model Whisper {model_name} (sekali saja)...")
+            for f in tmp.iterdir():
+                f.unlink()
+            snapshot_download(repo, local_dir=str(tmp), allow_patterns=_WHISPER_PATTERNS)
+            shutil.rmtree(tmp / ".cache", ignore_errors=True)
+        if not _model_dir_ok(tmp):
+            raise RuntimeError(f"file model {model_name} tidak lengkap")
+        shutil.rmtree(dst, ignore_errors=True)
+        os.replace(tmp, dst)
+        print(f"[whisper] model {model_name} siap di {dst}")
+        return str(dst)
+    except Exception:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
+
+
+def load_whisper(model_name: str = "auto", device: str = "auto",
+                 status: Callable[[str], None] | None = None):
     """Muat model sekali saja (cache). 'auto': GPU -> large-v3-turbo fp16, CPU -> small int8."""
     from faster_whisper import WhisperModel
     import ctranslate2
@@ -99,18 +171,22 @@ def load_whisper(model_name: str = "auto", device: str = "auto"):
         if key not in _MODEL_CACHE:
             print(f"[whisper] memuat model {model_name} di {device} ({compute}) ...")
             try:
+                path = local_model_path(model_name, status)
                 try:
-                    # Pakai salinan lokal dulu: tidak menyentuh cache HuggingFace bila model sudah ada
-                    # (menghindari "Unable to open file model.bin" saat cache sedang ditulis proses lain).
-                    _MODEL_CACHE[key] = WhisperModel(model_name, device=device, compute_type=compute,
-                                                     local_files_only=True)
-                except Exception as e_local:
-                    print(f"[whisper] model lokal belum siap ({e_local}); mengunduh/memverifikasi...")
-                    _MODEL_CACHE[key] = WhisperModel(model_name, device=device, compute_type=compute)
+                    _MODEL_CACHE[key] = WhisperModel(path, device=device, compute_type=compute)
+                except Exception as e_load:
+                    if "model.bin" in str(e_load) and Path(path).parent == WHISPER_DIR:
+                        # salinan rusak (mis. unduhan terputus): buang dan isi ulang sekali
+                        print(f"[whisper] salinan model rusak ({e_load}); mengisi ulang...")
+                        shutil.rmtree(path, ignore_errors=True)
+                        path = local_model_path(model_name, status)
+                        _MODEL_CACHE[key] = WhisperModel(path, device=device, compute_type=compute)
+                    else:
+                        raise
             except Exception as e:
                 if device == "cuda" and "model.bin" not in str(e):
                     print(f"[whisper] GPU gagal ({e}); beralih ke CPU")
-                    return load_whisper("small" if model_name == "large-v3-turbo" else model_name, "cpu")
+                    return load_whisper("small" if model_name == "large-v3-turbo" else model_name, "cpu", status)
                 raise
         return _MODEL_CACHE[key], model_name, device
 
@@ -220,6 +296,8 @@ class LiveTranscriber:
         self._worker = threading.Thread(target=self._run, daemon=True, name="whisper")
         self._stop = False
         self._finishing = False
+        self.max_attempts = 0          # 0 = coba terus (rekaman live); impor memakai batas
+        self.load_failed = False
         self.model = None
         self.model_name = ""
         self.device = ""
@@ -290,12 +368,16 @@ class LiveTranscriber:
             self.on_status("Memuat model Whisper..." if attempt == 1 else f"Memuat ulang Whisper (percobaan {attempt})...")
             try:
                 self.model, self.model_name, self.device = load_whisper(
-                    self.cfg.get("whisper_model", "auto"), device or self.cfg.get("whisper_device", "auto"))
+                    self.cfg.get("whisper_model", "auto"), device or self.cfg.get("whisper_device", "auto"),
+                    self.on_status)
                 self.on_status(f"Whisper siap: {self.model_name} ({self.device})"
                                + (f" · {self.q.qsize()} potongan audio menunggu" if self.q.qsize() else ""))
                 return True
             except Exception as e:
                 wait = delays[min(attempt - 1, len(delays) - 1)]
+                if self.max_attempts and attempt >= self.max_attempts:
+                    self.on_status(f"⚠ Whisper gagal dimuat: {e}")
+                    return False
                 if self._finishing and attempt >= 3:
                     self.on_status(f"⚠ Whisper gagal dimuat: {e}. Audio tetap tersimpan di audio.wav; "
                                    "impor file itu nanti untuk mentranskripsi ulang.")
@@ -305,6 +387,7 @@ class LiveTranscriber:
 
     def _run(self) -> None:
         if not self._load():
+            self.load_failed = True
             while self.q.get() is not None:   # kosongkan antrean agar finish() tidak menunggu
                 pass
             return
