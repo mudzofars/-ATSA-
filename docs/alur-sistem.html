@@ -145,7 +145,7 @@ html.video .outro.show{display:flex}
 <div class="wrap">
   <h1>Alur Sistem ATSA</h1>
   <p class="lede" style="margin-top:-6px"><b>A</b>udio · <b>T</b>ext · <b>S</b>ummary · <b>A</b>nalysis — by mudzofars</p>
-  <p class="lede long">Dari memilih sumber audio, merekam, transkripsi live, deteksi konteks oleh AI, sampai menjadi file audio, transkrip yang sudah dikoreksi, dan ringkasan. Tekan <b>Putar</b> atau klik tiap tahap.</p>
+  <p class="lede long">Dari memilih sumber audio (atau mengimpor file), merekam, transkripsi live dengan label pembicara, deteksi konteks oleh AI, sampai menjadi file audio, transkrip yang sudah dikoreksi, dan ringkasan. Tekan <b>Putar</b> atau klik tiap tahap.</p>
 
   <div class="panel diagram">
     <svg viewBox="0 0 1100 520" role="img" aria-label="Diagram alur ATSA">
@@ -180,7 +180,7 @@ html.video .outro.show{display:flex}
       <!-- nodes -->
       <g class="node" id="n-src"><rect x="30" y="140" width="140" height="120" rx="14"/>
         <text class="ico" x="100" y="180">🎧</text><text x="100" y="210">Sumber Audio</text>
-        <text class="sub" x="100" y="230">App · Sistem · Mic</text></g>
+        <text class="sub" x="100" y="230">App · Sistem · Mic · File</text></g>
       <g class="node" id="n-cap"><rect x="250" y="140" width="130" height="120" rx="14"/>
         <text class="ico" x="315" y="180">🔌</text><text x="315" y="210">Capture</text>
         <text class="sub" x="315" y="230">WASAPI loopback</text></g>
@@ -192,7 +192,7 @@ html.video .outro.show{display:flex}
         <text class="sub" x="695" y="215">lokal · GPU/CPU</text></g>
       <g class="node" id="n-live"><rect x="820" y="160" width="130" height="80" rx="14"/>
         <text x="885" y="195">Transkrip Live</text>
-        <text class="sub" x="885" y="215">per segmen</text></g>
+        <text class="sub" x="885" y="215">+ label pembicara</text></g>
       <g class="node llm" id="n-ctx"><rect x="740" y="60" width="100" height="70" rx="14"/>
         <text x="790" y="90">Konteks</text>
         <text class="sub sm" x="790" y="110">Claude·Codex·Ollama</text></g>
@@ -200,7 +200,7 @@ html.video .outro.show{display:flex}
         <text class="ico" x="505" y="382">💾</text><text x="505" y="410">audio.wav</text></g>
       <g class="node llm" id="n-cor"><rect x="820" y="350" width="130" height="80" rx="14"/>
         <text x="885" y="385">Koreksi</text>
-        <text class="sub" x="885" y="405">salah dengar</text></g>
+        <text class="sub sm" x="885" y="405">pembicara · salah dengar</text></g>
       <g class="node llm" id="n-sum"><rect x="960" y="350" width="110" height="80" rx="14"/>
         <text x="1015" y="385">Ringkasan</text>
         <text class="sub" x="1015" y="405">Claude · Codex</text></g>
@@ -208,7 +208,7 @@ html.video .outro.show{display:flex}
         <text x="1015" y="90">AI chat gratis</text>
         <text class="sub sm" x="1015" y="110">ChatGPT·Gemini·Claude</text></g>
       <g class="node out" id="n-out"><rect x="300" y="480" width="770" height="34" rx="10"/>
-        <text x="685" y="502" class="sub" style="font-size:13px">📁 recordings/&lt;sesi&gt;/ — audio.wav · transcript.txt · transcript.srt · transcript.json · context.json · corrections.json · summary(_chat).md</text></g>
+        <text x="685" y="502" class="sub" style="font-size:13px">📁 recordings/&lt;sesi&gt;/ — audio.wav · transcript.txt · transcript.srt · transcript.json · speakers.json · context.json · summary(_chat).md</text></g>
       <g id="particles"></g>
     </svg>
     <div class="legend">
@@ -242,6 +242,8 @@ html.video .outro.show{display:flex}
       <tr><td>Mikrofon</td><td><code>sounddevice</code> (WASAPI)</td><td>Suara Anda sendiri, bisa digabung dengan audio aplikasi. Untuk kuliah satu arah cukup audio aplikasinya saja.</td></tr>
       <tr><td>Mixer</td><td>NumPy, jitter buffer 200 ms</td><td>Menyelaraskan semua sumber, atur volume/mute, simpan WAV 48 kHz stereo, kirim 16 kHz mono ke ASR.</td></tr>
       <tr><td>Transkripsi</td><td><code>faster-whisper</code> (large-v3-turbo di GPU, small di CPU)</td><td>Segmenter memotong di jeda bicara; prompt &amp; hotwords diisi glosarium dari konteks.</td></tr>
+      <tr><td>Deteksi pembicara</td><td><code>sherpa-onnx</code> (pyannote segmentation 3.0 + WeSpeaker), CPU, offline</td><td>Label <i>Pembicara N</i> live dari sidik suara, dirapikan dari audio penuh setelah Stop. Nama bisa diganti dan ikut ke transkrip &amp; ringkasan.</td></tr>
+      <tr><td>Impor file</td><td>PyAV (FFmpeg)</td><td>File audio/video yang sudah ada didecode ke 16 kHz lalu melewati alur yang sama: Whisper → pembicara → koreksi → ringkasan.</td></tr>
       <tr><td>Deteksi konteks</td><td>Claude API (Haiku/Sonnet/Opus sesuai preset), langganan tanpa API: Claude Code (Claude Pro) / Codex (ChatGPT Plus), atau Ollama (offline)</td><td>Tiap ±90 detik: topik, domain, bahasa, pembicara, glosarium, dugaan salah dengar → umpan balik ke Whisper.</td></tr>
       <tr><td>Koreksi &amp; ringkasan</td><td>AI sesuai preset (sama dengan deteksi konteks)</td><td>Setelah Stop: koreksi salah dengar berdasarkan konteks penuh, lalu ringkasan Markdown: catatan kuliah atau notulen rapat. Bila AI gagal (mis. kuota habis), tombol <b>Proses ulang AI</b> mengulang dari transkrip tersimpan tanpa merekam lagi.</td></tr>
       <tr><td>Mode manual (tanpa API)</td><td>Clipboard + <code>prompt_ringkasan.txt</code></td><td>Tanpa API key: ATSA hanya merekam &amp; mentranskripsi lokal. Tombol ChatGPT / Gemini / Claude menyalin prompt + transkrip lalu membuka situsnya; jawaban ditempel balik dan disimpan sebagai <code>summary.md</code> / <code>summary_chat.md</code>.</td></tr>
@@ -268,7 +270,7 @@ if (VIDEO) { document.documentElement.classList.add("video");
 const STEPS = [
   { key:"Tahap 1", title:"Pilih sumber audio", nodes:["n-src"], edges:[],
     html:`<p>Seperti OBS, Anda memilih <b>dari mana</b> audio diambil. Daftar aplikasi dibaca dari sesi audio Windows, dan yang sedang memutar suara ditandai.</p>
-      <ul><li><b>Aplikasi tertentu</b> — Zoom, Teams, Chrome, Spotify, dll.</li><li><b>Seluruh sistem</b> — semua aplikasi sekaligus.</li><li><b>Mikrofon</b> — bisa digabung dengan aplikasi.</li></ul>
+      <ul><li><b>Aplikasi tertentu</b> — Zoom, Teams, Chrome, Spotify, dll.</li><li><b>Seluruh sistem</b> — semua aplikasi sekaligus.</li><li><b>Mikrofon</b> — bisa digabung dengan aplikasi.</li><li><b>Impor file</b> — rekaman yang sudah ada (mp3, m4a, mp4, …), diproses dengan alur yang sama.</li></ul>
       <p>Opsional: isi <b>petunjuk konteks</b> (mata kuliah, nama dosen, istilah) agar AI lebih cepat paham.</p>`, demo:"sources" },
   { key:"Tahap 2", title:"Capture per-aplikasi", nodes:["n-src","n-cap"], edges:["e-src-cap"],
     html:`<p>Helper native <code>ProcLoopback.exe</code> memakai <b>WASAPI Process Loopback</b> (Windows 10 2004+ / 11). Audio diambil <i>digital</i> langsung dari aplikasi, bukan lewat speaker, jadi bersih dari noise ruangan.</p>
@@ -278,19 +280,19 @@ const STEPS = [
       <ul><li>menulis <code>audio.wav</code> 48 kHz stereo secara bertahap (aman bila aplikasi tertutup mendadak),</li><li>men-downsample ke 16 kHz mono untuk transkripsi.</li></ul>`, demo:"meters" },
   { key:"Tahap 4", title:"Transkripsi live", nodes:["n-mix","n-asr","n-live"], edges:["e-mix-asr","e-asr-live"],
     html:`<p>Segmenter berbasis energi memotong audio di <b>jeda bicara</b> (2,5–18 detik), lalu <code>faster-whisper</code> mentranskripsi tiap potongan di GPU. Teks muncul di layar beberapa detik setelah diucapkan.</p>
-      <p>Kata dengan <b>confidence rendah</b> diberi tanda kuning, karena kemungkinan salah dengar.</p>`, demo:"live" },
+      <p>Kata dengan <b>confidence rendah</b> diberi tanda kuning, karena kemungkinan salah dengar. Tiap kalimat juga diberi label <b>Pembicara 1/2/…</b> dari sidik suara (perkiraan cepat, lokal).</p>`, demo:"live" },
   { key:"Tahap 5", title:"Deteksi konteks otomatis", nodes:["n-live","n-ctx","n-asr"], edges:["e-live-ctx","e-ctx-asr"], llm:true,
     html:`<p>Tiap ±90 detik, transkrip terbaru dikirim ke <b>AI</b> (Claude, Codex, atau Ollama sesuai preset) yang mengembalikan JSON terstruktur: topik, domain, bahasa, pembicara, <b>glosarium</b> istilah, dan dugaan salah dengar.</p>
       <p>Glosarium <b>diumpankan balik</b> ke Whisper (<code>initial_prompt</code> + <code>hotwords</code>), sehingga kalimat berikutnya mengeja istilah dengan benar. Inilah yang mencegah “salah dengar”.</p>`, demo:"context" },
-  { key:"Tahap 6", title:"Stop → koreksi berbasis konteks", nodes:["n-live","n-cor","n-ctx"], edges:["e-live-cor","e-ctx-cor"], llm:true,
-    html:`<p>Saat Anda menekan <b>Stop</b>, sisa antrean ditranskripsi, lalu AI membaca <b>seluruh</b> transkrip beserta konteks final dan mengusulkan koreksi per segmen.</p>
+  { key:"Tahap 6", title:"Stop → pembicara & koreksi", nodes:["n-live","n-cor","n-ctx"], edges:["e-live-cor","e-ctx-cor"], llm:true,
+    html:`<p>Saat Anda menekan <b>Stop</b>, sisa antrean ditranskripsi dan seluruh <code>audio.wav</code> dianalisis ulang untuk merapikan <b>label pembicara</b> (sherpa-onnx, lokal; nama bisa diganti). Lalu AI membaca <b>seluruh</b> transkrip beserta konteks final dan mengusulkan koreksi per segmen.</p>
       <ul><li>Hanya salah dengar yang jelas: istilah, nama, akronim.</li><li>Gaya bicara tidak diubah.</li><li>Teks asli tetap disimpan (<code>transcript_raw.json</code>, <code>corrections.json</code>).</li></ul>`, demo:"correct" },
   { key:"Tahap 7", title:"Ringkasan otomatis", nodes:["n-cor","n-sum"], edges:["e-cor-sum"], llm:true,
     html:`<p>Transkrip yang sudah dikoreksi diringkas menjadi catatan Markdown yang <b>di-stream</b> langsung ke layar:</p>
       <ul><li>Ringkasan &amp; konteks (mata kuliah, dosen)</li><li>Poin penting dengan timestamp</li><li>Tindak lanjut / bahan belajar</li><li>Pertanyaan terbuka &amp; glosarium istilah</li></ul><p>AI gagal (mis. kuota habis)? Klik <b>Proses ulang AI</b> di Riwayat, tanpa merekam ulang.</p>`, demo:"summary" },
   { key:"Tahap 8", title:"Semua hasil tersimpan", nodes:["n-wav","n-out","n-sum"], edges:["e-wav-out"], out:true,
     html:`<p>Setiap sesi punya folder sendiri di <code>recordings/</code>. Semua bisa dibuka lagi dari panel <b>Riwayat</b> di aplikasi.</p>
-      <ul><li><code>audio.wav</code> — rekaman asli</li><li><code>transcript.txt / .srt / .json</code> — transkrip (SRT siap untuk subtitle)</li><li><code>context.json</code>, <code>corrections.json</code></li><li><code>summary.md</code> — ringkasan / catatan kuliah</li></ul>`, demo:"files" },
+      <ul><li><code>audio.wav</code> — rekaman asli</li><li><code>transcript.txt / .srt / .json</code> — transkrip (SRT siap untuk subtitle)</li><li><code>speakers.json</code> (nama pembicara), <code>context.json</code>, <code>corrections.json</code></li><li><code>summary.md</code> — ringkasan / catatan kuliah</li></ul>`, demo:"files" },
   { key:"Opsi", title:"Mode manual: tanpa API, gratis", nodes:["n-live","n-chat","n-out"], edges:["e-live-chat","e-chat-out"], ext:true,
     html:`<p>Tidak punya API key? Pilih preset <b>AI: Manual</b>. Konteks, koreksi, dan ringkasan otomatis dilewati; rekaman &amp; transkrip tetap 100% lokal.</p>
       <ul><li>Setelah Stop, klik <b>ChatGPT / Gemini / Claude</b>: prompt + transkrip disalin, situsnya dibuka → tempel (Ctrl+V).</li><li>Transkrip panjang: upload <code>prompt_ringkasan.txt</code>.</li><li>Tempel jawaban AI ke ATSA → tersimpan <code>summary_chat.md</code>.</li></ul>`, demo:"chat" },

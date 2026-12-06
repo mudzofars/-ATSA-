@@ -19,6 +19,7 @@ Record audio from Zoom, Teams, YouTube or an online lecture and get a **live tra
 An OBS-style recorder for audio only, on Windows: pick **specific apps** (Zoom, Teams, Chrome, Spotify…), **the whole system**, and/or **microphones**, and get:
 
 * **audio.wav**: the original 48 kHz stereo recording
+* **file import**: existing recordings (mp3, m4a, wav, mp4, mkv, …) go through the same pipeline
 * **live transcript**: appears a few seconds after the words are spoken (local Whisper, GPU when available)
 * **automatic context detection**: the AI recognizes the topic and terms, and the glossary is fed back to Whisper to prevent mishearings
 * **who said what** (speaker diarization): *Pembicara 1/2/…* (Speaker 1/2) labels live, refined after Stop, renamable; runs offline on CPU
@@ -79,6 +80,10 @@ The Whisper model is downloaded on first run (~1.6 GB for large-v3-turbo). To bu
 4. Press **Stop**. ATSA finishes transcribing, corrects mishearings, then streams the summary into the **Ringkasan** (summary) tab.
 5. Everything is saved in `recordings/<date>_<name>/`. Old recordings can be reopened from **Riwayat** (history).
 
+### Import an audio/video file
+
+Already have a Zoom recording, voice note or lecture video? Click **⇪ Impor** next to Record, or drop the file onto the transcript area. Anything FFmpeg can read works (mp3, m4a, wav, ogg, opus, flac, mp4, mkv, mov, webm, …). It is processed like a live recording: transcript, speaker detection, correction and summary, and it appears in history. Only a 16 kHz audio copy (`audio.wav`) is stored; your original file is untouched.
+
 ### Manual mode: free summaries without an API
 
 Choose **AI: Manual**. ATSA only records and transcribes on your computer, without calling any API. After Stop, the **Kirim ke AI chat** card lets you copy a ready-made prompt (instructions + session info + timestamped transcript) and opens ChatGPT, Gemini or Claude. Paste, send, then paste the answer back into ATSA and click **Simpan hasil** (save) to store it as the summary.
@@ -122,7 +127,7 @@ ATSA is meant for lectures, meetings and webinars that **you attend and are allo
 * **Don't share without permission:** recordings, transcripts and summaries contain other people's words, and lecture material may be copyrighted.
 * **You are responsible for how you use it.** Under the [MIT license](LICENSE) the software is provided "as is", without warranty, including for the accuracy of AI transcripts and summaries.
 
-Audio is never sent to any AI service, only transcript text: to Anthropic (Claude API, Claude Code), to OpenAI (Codex), or to the chat site you paste it into (manual). Offline mode sends nothing. ATSA is an independent project, not affiliated with Anthropic, OpenAI, Google or Microsoft.
+Audio is never sent to any AI service, only transcript text: to Anthropic (Claude API, Claude Code), to OpenAI (Codex), or to the chat site you paste it into (manual). Offline mode sends nothing. On startup ATSA asks GitHub (`api.github.com`) for the latest release, without any user data, and shows **⬆ Versi … tersedia** (new version available) when there is one; turn it off with `"check_updates": false`. ATSA is an independent project, not affiliated with Anthropic, OpenAI, Google or Microsoft.
 
 ## Contributing
 

@@ -19,6 +19,7 @@ Rekam audio dari Zoom, Teams, YouTube, atau kuliah online, lalu dapatkan **trans
 Perekam audio ala OBS khusus audio untuk Windows: pilih **aplikasi tertentu** (Zoom, Teams, Chrome, Spotify…), **seluruh sistem**, dan/atau **mikrofon**, lalu dapatkan:
 
 * **audio.wav**: rekaman asli 48 kHz stereo
+* **impor file**: rekaman yang sudah ada (mp3, m4a, wav, mp4, mkv, …) bisa diproses dengan cara yang sama
 * **transkrip live**: muncul beberapa detik setelah diucapkan (Whisper lokal, GPU bila ada)
 * **deteksi konteks otomatis**: AI mengenali topik dan istilah, lalu glosariumnya diumpankan balik ke Whisper supaya tidak salah dengar
 * **siapa bicara apa** (speaker diarization): label *Pembicara 1/2/…* live, dirapikan setelah Stop, bisa diganti nama; offline di CPU
@@ -83,6 +84,10 @@ Saat pertama kali dijalankan, model Whisper diunduh otomatis (\~1,6 GB untuk lar
 4. Tekan **Stop**. Aplikasi menyelesaikan transkripsi, mengoreksi salah dengar, lalu ringkasan di-stream di tab **Ringkasan**.
 5. Semua file tersimpan di `recordings/<tanggal>\_<nama>/`. Rekaman lama bisa dibuka lagi dari panel **Riwayat**.
 
+### Impor file audio/video
+
+Sudah punya rekaman Zoom, voice note, atau video kuliah? Klik **⇪ Impor** di sebelah tombol Rekam, atau seret file ke area transkrip. Format apa pun yang didukung FFmpeg bisa dipakai (mp3, m4a, wav, ogg, opus, flac, mp4, mkv, mov, webm, …). File diproses seperti rekaman live: transkrip muncul bertahap, lalu deteksi pembicara, koreksi, dan ringkasan. Hasilnya masuk Riwayat seperti rekaman biasa. Yang disimpan hanya salinan audio 16 kHz (`audio.wav`); file asli Anda tidak diubah.
+
 ### Mode manual: ringkasan gratis tanpa API
 
 Pilih **AI: Manual** di dropdown AI. ATSA hanya merekam dan mentranskripsi di komputer Anda, tanpa memanggil API apa pun. Setelah Stop (atau saat membuka rekaman dari Riwayat), muncul kartu **Kirim ke AI chat (gratis)**:
@@ -143,6 +148,7 @@ Lebar panel kiri dan kanan bisa digeser lewat garis pembatasnya (klik dua kali u
 |`num\_speakers`|`0`|jumlah pembicara; `0` = otomatis|
 |`diarize\_threshold`|`0.5`|ambang clustering final; makin kecil makin banyak pembicara terpisah|
 |`summary\_language`|`Indonesia`|bahasa ringkasan|
+|`check\_updates`|`true`|cek rilis baru di GitHub saat aplikasi dibuka|
 |`port`|`8765`|port UI lokal|
 
 ## Struktur
@@ -157,6 +163,7 @@ atsa/session.py     orkestrasi satu sesi rekaman
 atsa/handoff.py     prompt siap-tempel untuk AI chat (mode manual)
 atsa/vocab.py       kamus pribadi: koreksi istilah dari pengguna (vocab.json)
 atsa/diarize.py     deteksi pembicara lokal (sherpa-onnx), nama di speakers.json
+atsa/update.py      cek rilis baru di GitHub
 native/ProcLoopback/       helper C# WASAPI process loopback -> PCM ke stdout
 web/index.html             antarmuka
 docs/alur-sistem.html      animasi penjelasan alur
@@ -190,6 +197,7 @@ Rekaman, transkrip, dan ringkasan disimpan hanya di komputer Anda (folder `recor
 * **Claude Code** dan **Codex**: teks dikirim ke Anthropic atau OpenAI lewat akun langganan Anda, dan berlaku kebijakan privasi akun tersebut.
 * **Manual**: transkrip hanya keluar saat Anda sendiri menempelkannya ke AI chat. Akun gratis bisa dipakai untuk melatih model; matikan di pengaturan layanan bila perlu.
 * **Offline** (Ollama): tidak ada data yang keluar dari komputer.
+* **Cek update**: saat dibuka, ATSA menanyakan versi terbaru ke GitHub (`api.github.com`) tanpa mengirim data pengguna, lalu menampilkan tombol **⬆ Versi … tersedia** bila ada rilis baru. Matikan dengan `"check_updates": false`.
 
 ATSA adalah proyek independen dan tidak berafiliasi dengan Anthropic, OpenAI, Google, atau Microsoft. Nama layanan tersebut hanya disebut sebagai layanan yang didukung.
 

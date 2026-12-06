@@ -121,6 +121,46 @@ def api_start():
     return jsonify({"ok": True, "dir": _session.dir.name})
 
 
+@app.get("/api/update")
+def api_update():
+    """Versi aplikasi + apakah ada rilis baru di GitHub (bisa dimatikan: check_updates=false)."""
+    from atsa import __version__
+    if not CFG.get("check_updates", True):
+        return jsonify({"current": __version__, "newer": False, "disabled": True})
+    from atsa.update import check
+    return jsonify(check(force=request.args.get("force") == "1"))
+
+
+@app.post("/api/import")
+def api_import():
+    """Impor file audio/video (mp3, m4a, wav, mp4, mkv, ...) lalu proses seperti rekaman: transkrip, pembicara, AI."""
+    global _session
+    if (_session and _session.state in ("recording", "paused", "processing")) or _reprocessing:
+        return jsonify({"error": "Masih ada sesi yang berjalan"}), 409
+    f = request.files.get("file")
+    if not f or not f.filename:
+        return jsonify({"error": "Pilih file audio/video."}), 400
+    form = request.form
+    cfg = dict(CFG)
+    for k in ("language", "whisper_model", "llm_preset"):
+        if form.get(k):
+            cfg[k] = form[k]
+    _apply_speakers_opt(cfg, form.get("speakers"))
+    fname = Path(f.filename).name
+    try:
+        _session = RecordingSession(cfg, [], form.get("name") or Path(fname).stem, form.get("hint", ""), emit,
+                                    import_file=fname)
+        _session.dir.mkdir(parents=True, exist_ok=True)
+        f.save(_session.import_path)
+        log(f"[import] {fname} ({_session.import_path.stat().st_size / 1e6:.1f} MB) preset={cfg.get('llm_preset')}")
+        _session.start_import()
+    except Exception as e:
+        log("[import gagal] " + traceback.format_exc())
+        _session = None
+        return jsonify({"error": str(e)}), 500
+    return jsonify({"ok": True, "dir": _session.dir.name})
+
+
 @app.post("/api/pause")
 def api_pause():
     if not _session:

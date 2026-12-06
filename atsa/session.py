@@ -6,9 +6,12 @@ import json
 import re
 import threading
 import time
+import wave
 from datetime import datetime
 from pathlib import Path
 from typing import Callable
+
+import numpy as np
 
 from . import diarize, vocab
 from .capture import Mixer, MicSource, ProcessLoopbackSource, Source
@@ -32,7 +35,7 @@ def slug(text: str) -> str:
 
 class RecordingSession:
     def __init__(self, cfg: dict, sources: list[dict], name: str, hint: str,
-                 emit: Callable[[str, dict], None]):
+                 emit: Callable[[str, dict], None], import_file: str | None = None):
         self.cfg = dict(cfg)
         self.emit = emit
         self.hint = hint.strip()
@@ -64,9 +67,13 @@ class RecordingSession:
         self.transcriber = LiveTranscriber(self.cfg, self._on_segment, lambda m: self.emit("status", {"message": m}))
         if self.hint:
             self.transcriber.set_context(self.hint, [])
+        # Impor file: tanpa sumber/mixer; file yang di-upload disimpan sementara di folder rekaman
+        self.import_file = import_file
+        self.import_path: Path | None = (self.dir / ("_upload" + Path(import_file).suffix.lower())) if import_file else None
+        self._duration = 0.0
         self.sources: list[Source] = [self._make_source(s) for s in sources]
-        self.mixer = Mixer(self.sources, self.dir / "audio.wav", self.transcriber.push_audio,
-                           lambda lv: self.emit("levels", lv))
+        self.mixer = None if import_file else Mixer(self.sources, self.dir / "audio.wav", self.transcriber.push_audio,
+                                                     lambda lv: self.emit("levels", lv))
 
     # ----------------------------------------------------------------- setup
     @staticmethod
@@ -104,6 +111,60 @@ class RecordingSession:
     def _prepare_diarize(self) -> None:
         if diarize.ensure_models(lambda m: self.emit("status", {"message": m})):
             self.transcriber.speakers.ok = True
+
+    # ----------------------------------------------------------------- impor file
+    def start_import(self) -> None:
+        """Proses file audio/video yang sudah ada: decode -> audio.wav -> Whisper -> pembicara -> AI."""
+        self.state = "processing"
+        self.emit("state", {"state": self.state, "dir": self.dir.name, "import": True})
+        self.transcriber.start()
+        threading.Thread(target=self._run_import, daemon=True, name="import").start()
+
+    def _run_import(self) -> None:
+        status = lambda m: self.emit("status", {"message": m})
+        try:
+            self.emit("stage", {"stage": "transcribe"})
+            status(f"Membaca {self.import_file}...")
+            try:
+                audio = decode_16k(self.import_path)
+            except Exception as e:
+                raise ValueError(f"File tidak bisa dibaca sebagai audio/video ({getattr(e, 'strerror', None) or e})") from e
+            if len(audio) < 16000:
+                raise ValueError("File tidak berisi audio (atau kurang dari 1 detik).")
+            self._duration = len(audio) / 16000
+            with wave.open(str(self.dir / "audio.wav"), "wb") as w:   # salinan 16 kHz mono untuk diputar & diarisasi
+                w.setnchannels(1)
+                w.setsampwidth(2)
+                w.setframerate(16000)
+                w.writeframes((np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes())
+            try:
+                self.import_path.unlink()
+            except OSError:
+                pass
+            threading.Thread(target=self._context_loop, daemon=True, name="context").start()
+            if self.transcriber.speakers and not self.transcriber.speakers.ok and diarize.available():
+                self._prepare_diarize()
+            total, block, last = len(audio), 16000 * 10, -1
+            for i in range(0, total, block):
+                while self.transcriber.pending() > 2 and self.transcriber._worker.is_alive():
+                    time.sleep(0.2)
+                self.transcriber.push_audio(audio[i:i + block])
+                pct = int(min(i + block, total) * 100 / total)
+                if pct // 5 != last:
+                    last = pct // 5
+                    self.emit("import_progress", {"pct": pct, "pos": min(i + block, total) / 16000, "dur": self._duration})
+            self._finalize()
+        except Exception as e:
+            self.state = "error"
+            self._ctx_stop.set()
+            self.emit("error", {"message": f"Impor gagal: {e}"})
+            self.emit("state", {"state": self.state})
+            if self.transcriber._worker.is_alive():
+                self.transcriber.finish(timeout=5)
+            # folder impor yang gagal sebelum ada transkrip tidak berguna: hapus (hanya berisi salinan upload)
+            if not (self.dir / "transcript.json").exists():
+                import shutil
+                shutil.rmtree(self.dir, ignore_errors=True)
 
     def pause(self, paused: bool) -> None:
         self.mixer.paused = paused
@@ -158,9 +219,13 @@ class RecordingSession:
     # ----------------------------------------------------------------- akhir
     def _finalize(self) -> None:
         try:
-            self.mixer.stop()
-            duration = self.mixer.duration
-            self.emit("status", {"message": f"Rekaman disimpan ({fmt_ts(duration)}). Menyelesaikan transkripsi..."})
+            if self.mixer:
+                self.mixer.stop()
+                duration = self.mixer.duration
+                self.emit("status", {"message": f"Rekaman disimpan ({fmt_ts(duration)}). Menyelesaikan transkripsi..."})
+            else:
+                duration = self._duration
+                self.emit("status", {"message": "Menyelesaikan transkripsi..."})
             self.emit("stage", {"stage": "transcribe"})
             self.transcriber.finish()
             self._ctx_stop.set()
@@ -183,7 +248,9 @@ class RecordingSession:
 
             meta = {
                 "name": self.name, "hint": self.hint, "started_at": self.started_at.isoformat(),
-                "duration_sec": round(duration, 2), "sources": [s.label for s in self.sources],
+                "duration_sec": round(duration, 2),
+                "sources": [s.label for s in self.sources] or [f"File: {self.import_file}"],
+                "source_file": self.import_file,
                 "whisper_model": self.transcriber.model_name, "device": self.transcriber.device,
                 "language": self.transcriber.detected_language or self.cfg.get("language"),
                 "llm_model_live": self.llm.model_live if self.llm else None,
@@ -205,6 +272,25 @@ class RecordingSession:
 
     def _write_json(self, name: str, data) -> None:
         _write_json(self.dir, name, data)
+
+
+def decode_16k(path: Path) -> np.ndarray:
+    """Decode audio/video apa pun yang didukung FFmpeg (PyAV) -> float32 mono 16 kHz."""
+    import av
+    chunks: list[np.ndarray] = []
+    with av.open(str(path)) as c:
+        if not c.streams.audio:
+            raise ValueError("tidak ada trek audio")
+        st = c.streams.audio[0]
+        rs = av.AudioResampler(format="s16", layout="mono", rate=16000)
+        for frame in c.decode(st):
+            for f in rs.resample(frame):
+                chunks.append(f.to_ndarray().reshape(-1))
+        for f in rs.resample(None):
+            chunks.append(f.to_ndarray().reshape(-1))
+    if not chunks:
+        return np.zeros(0, dtype=np.float32)
+    return np.concatenate(chunks).astype(np.float32) / 32768.0
 
 
 def _write_json(folder: Path, name: str, data) -> None:

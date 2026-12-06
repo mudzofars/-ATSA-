@@ -64,7 +64,12 @@ button{background:var(--panel2);color:var(--text);border:1px solid var(--line);b
 button:hover{border-color:var(--accent)}
 button:disabled{opacity:.45;cursor:not-allowed}
 .big{display:flex;gap:8px;padding:12px 14px;border-top:1px solid var(--line);align-items:center;position:sticky;bottom:0;background:var(--panel);z-index:2}
-.btn-rec{background:var(--rec);border-color:var(--rec);color:#fff;font-weight:600;flex:1;padding:10px}
+.btn-rec{background:var(--rec);border-color:var(--rec);color:#fff;font-weight:600;flex:1;padding:10px;white-space:nowrap;min-width:0}
+#importBtn{padding:10px 12px;white-space:nowrap}
+header a.upd{color:#fff;background:var(--accent);padding:2px 10px;border-radius:12px;font-size:12px}
+header a.upd:hover{filter:brightness(1.1);color:#fff}
+header .ver{font-size:11px;color:var(--muted)}
+#pMid.drop{outline:2px dashed var(--accent);outline-offset:-6px}
 .btn-rec.stop{background:#2a2f3a;border-color:var(--rec);color:var(--rec)}
 .timer{font:600 20px/1 Consolas,monospace;min-width:84px;text-align:right}
 #master{height:8px;margin:0 14px 10px;flex:none}
@@ -163,6 +168,8 @@ button:disabled{opacity:.45;cursor:not-allowed}
   <h1>ATSA <span class="sub">Audio · Text · Summary · Analysis — by mudzofars</span></h1>
   <span id="llmBadge" class="mh"></span>
   <div class="spacer"></div>
+  <a id="updLink" class="upd" hidden target="_blank" rel="noopener"></a>
+  <span class="ver" id="ver"></span>
   <a href="/docs/alur-sistem.html" target="_blank">Alur sistem ↗</a>
 </header>
 
@@ -203,6 +210,8 @@ button:disabled{opacity:.45;cursor:not-allowed}
     <div class="meter" id="master"><i></i></div>
     <div class="big">
       <button class="btn-rec" id="rec">● Rekam</button>
+      <button id="importBtn" title="Proses file yang sudah ada (mp3, m4a, wav, mp4, mkv, …): transkrip, pembicara, ringkasan. Bisa juga seret file ke area transkrip.">⇪ Impor</button>
+      <input type="file" id="importFile" hidden accept="audio/*,video/*,.mp3,.m4a,.wav,.ogg,.opus,.flac,.aac,.wma,.mp4,.mkv,.mov,.webm,.avi">
       <button id="pause" disabled>❚❚</button>
       <div class="timer" id="timer">00:00</div>
     </div>
@@ -220,7 +229,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
     </div>
     <div class="stages" id="stages" title="Rekam → Transkrip → Konteks & Koreksi → Ringkasan"><div></div><div></div><div></div><div></div></div>
     <div class="scroll" id="mid">
-      <div class="transcript" id="transcript"><div class="empty">Pilih sumber audio di kiri, lalu tekan <b>Rekam</b>.<br>Transkrip akan muncul di sini secara live.</div></div>
+      <div class="transcript" id="transcript"><div class="empty">Pilih sumber audio di kiri, lalu tekan <b>Rekam</b>.<br>Transkrip akan muncul di sini secara live.<br><br>Sudah punya rekaman? Klik <b>⇪ Impor</b> atau seret file audio/video ke sini.</div></div>
       <div class="summary" id="summary" hidden></div>
     </div>
     <div class="status" id="status">Siap.</div>
@@ -343,6 +352,7 @@ function setState(s){
   rec.textContent = (s==="recording"||s==="paused") ? "■ Stop" : s==="processing" ? "Memproses..." : "● Rekam";
   rec.classList.toggle("stop", s==="recording"||s==="paused");
   $("#pause").disabled = !(s==="recording"||s==="paused");
+  $("#importBtn").disabled = !(s==="idle"||s==="done"||s==="error");
   $("#pause").textContent = s==="paused" ? "▶" : "❚❚";
   dot.className = "dot" + (s==="recording" ? " rec" : s==="processing"||s==="paused" ? " proc" : "");
   if (s==="recording") stage(0);
@@ -638,6 +648,52 @@ $("#hideL").onclick = () => toggleSide("hideL", true); $("#showL").onclick = () 
 $("#hideR").onclick = () => toggleSide("hideR", true); $("#showR").onclick = () => toggleSide("hideR", false);
 ["hideL","hideR"].forEach(c => store.get("atsa." + c) && document.body.classList.add(c));
 
+
+// ------------------------------------------------------------ impor file audio/video
+function importFile(file){
+  if (!file) return;
+  if (!(state==="idle"||state==="done"||state==="error")) { setStatus("Tunggu sesi yang sedang berjalan selesai."); return; }
+  resetView();
+  const fd = new FormData();
+  fd.append("file", file);
+  fd.append("name", $("#name").value); fd.append("hint", $("#hint").value);
+  fd.append("language", $("#language").value); fd.append("whisper_model", $("#model").value);
+  fd.append("llm_preset", $("#llmPreset").value); fd.append("speakers", $("#speakers").value);
+  const xhr = new XMLHttpRequest();
+  xhr.open("POST", "/api/import");
+  xhr.upload.onprogress = e => { if (e.lengthComputable) setStatus(`Menyalin ${file.name}... ${Math.round(e.loaded*100/e.total)}%`); };
+  xhr.onload = () => {
+    let r = {}; try { r = JSON.parse(xhr.responseText); } catch {}
+    if (r.error || xhr.status >= 400) setStatus("⚠ " + (r.error || `Impor gagal (HTTP ${xhr.status})`));
+    else { currentDir = r.dir; $("#midTitle").textContent = "Transkrip: " + file.name; }
+  };
+  xhr.onerror = () => setStatus("⚠ Gagal mengunggah file ke ATSA.");
+  xhr.send(fd);
+  setStatus(`Menyalin ${file.name}...`);
+}
+$("#importBtn").onclick = () => $("#importFile").click();
+$("#importFile").onchange = e => { importFile(e.target.files[0]); e.target.value = ""; };
+{
+  const zone = $("#pMid"); let depth = 0;
+  const hasFile = e => [...(e.dataTransfer?.types||[])].includes("Files");
+  zone.addEventListener("dragenter", e => { if (!hasFile(e)) return; e.preventDefault(); depth++; zone.classList.add("drop"); });
+  zone.addEventListener("dragover", e => { if (hasFile(e)) e.preventDefault(); });
+  zone.addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; zone.classList.remove("drop"); } });
+  zone.addEventListener("drop", e => { if (!hasFile(e)) return; e.preventDefault(); depth = 0; zone.classList.remove("drop"); importFile(e.dataTransfer.files[0]); });
+}
+
+// ------------------------------------------------------------ versi & notifikasi update
+async function checkUpdate(){
+  const u = await api("/api/update").catch(() => null); if (!u) return;
+  $("#ver").textContent = "v" + u.current;
+  if (u.newer && u.latest){
+    const a = $("#updLink"); a.hidden = false; a.href = u.url;
+    a.textContent = `⬆ Versi ${u.latest} tersedia`;
+    a.title = "Buka halaman rilis. Unduh ATSA-setup lalu instal di atas versi ini (rekaman & pengaturan tetap aman)."
+      + (u.notes ? "\n\n" + u.notes.replace(/[#*`]/g, "").slice(0, 600) : "");
+  }
+}
+
 // ------------------------------------------------------------ event stream
 const es = new EventSource("/api/events");
 es.addEventListener("state", e => setState(JSON.parse(e.data).state));
@@ -646,6 +702,8 @@ es.addEventListener("error", e => { if (e.data) setStatus("⚠ " + JSON.parse(e.
 es.addEventListener("segment", e => addSegment(JSON.parse(e.data)));
 es.addEventListener("context", e => renderContext(JSON.parse(e.data)));
 es.addEventListener("speakers", e => applySpeakers(JSON.parse(e.data)));
+es.addEventListener("import_progress", e => { const d = JSON.parse(e.data); $("#timer").textContent = fmt(d.pos);
+  setStatus(`Mentranskripsi file... ${d.pct}% (${fmt(d.pos)} / ${fmt(d.dur)})`); });
 es.addEventListener("corrections", e => { const d = JSON.parse(e.data); d.segments.forEach(addSegment); setStatus(`${d.items.length} koreksi konteks diterapkan.`); });
 es.addEventListener("stage", e => { const s = JSON.parse(e.data).stage; stage({transcribe:1, speakers:1, context:2, summary:3, done:4}[s]); if (s==="summary") showTab("S"); });
 es.addEventListener("summary_delta", e => { summaryText += JSON.parse(e.data).text; $("#summary").innerHTML = md(summaryText); });
@@ -701,6 +759,7 @@ es.addEventListener("levels", e => {
   $("#speakers").onchange = () => { const v = $("#speakers").value;
     api("/api/config", v === "off" ? {diarization: false} : {diarization: true, num_speakers: v === "auto" ? 0 : +v}); };
   setState(c.state); loadSources(); loadHistory(); api("/api/vocab").then(renderVocab);
+  setTimeout(checkUpdate, 1500);
 })();
 </script>
 </body>
