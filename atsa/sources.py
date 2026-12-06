@@ -75,11 +75,22 @@ def _audio_session_pids() -> dict[int, bool]:
     return out
 
 
+def _is_atsa_window(proc: psutil.Process) -> bool:
+    try:
+        if proc.name().lower() not in ("msedge.exe", "chrome.exe"):
+            return False
+        return any(a.startswith("--user-data-dir=") and a.rstrip("\\/").lower().endswith("\\atsa\\window")
+                   for a in proc.cmdline())
+    except (psutil.Error, OSError):
+        return False
+
+
 def list_app_sources() -> list[dict]:
     sessions = _audio_session_pids()
     windows = _windowed_pids()
     apps: dict[int, dict] = {}
     me = os.getpid()
+    skip_roots: set[int] = set()
 
     for pid in set(sessions) | set(windows):
         if pid in (0, 4, me):
@@ -92,6 +103,9 @@ def list_app_sources() -> list[dict]:
         if name.lower() in _SKIP and pid not in sessions:
             continue
         root = _root_of_same_name(proc)
+        if root.pid in skip_roots or _is_atsa_window(root):
+            skip_roots.add(root.pid)      # jendela ATSA sendiri (Edge/Chrome --app) bukan sumber audio
+            continue
         entry = apps.setdefault(root.pid, {
             "id": f"app:{root.pid}",
             "kind": "app",

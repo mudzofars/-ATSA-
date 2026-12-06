@@ -44,8 +44,10 @@ _add_cuda_dll_dirs()
 
 def _has_cublas() -> bool:
     """cuBLAS tersedia (paket nvidia-cublas-cu12 atau CUDA Toolkit di PATH)? Tanpa ini GPU gagal saat transkripsi."""
-    import shutil
-    return shutil.which("cublas64_12.dll") is not None
+    # Jangan pakai shutil.which: sejak Python 3.12.x ia hanya mencocokkan ekstensi PATHEXT (.exe, .bat, ...),
+    # sehingga .dll tidak pernah ditemukan dan GPU diam-diam tidak dipakai.
+    return any((Path(d) / "cublas64_12.dll").is_file()
+               for d in os.environ.get("PATH", "").split(os.pathsep) if d.strip())
 
 
 def _collapse_repeats(text: str) -> str:
@@ -97,13 +99,27 @@ def load_whisper(model_name: str = "auto", device: str = "auto"):
         if key not in _MODEL_CACHE:
             print(f"[whisper] memuat model {model_name} di {device} ({compute}) ...")
             try:
-                _MODEL_CACHE[key] = WhisperModel(model_name, device=device, compute_type=compute)
+                try:
+                    # Pakai salinan lokal dulu: tidak menyentuh cache HuggingFace bila model sudah ada
+                    # (menghindari "Unable to open file model.bin" saat cache sedang ditulis proses lain).
+                    _MODEL_CACHE[key] = WhisperModel(model_name, device=device, compute_type=compute,
+                                                     local_files_only=True)
+                except Exception as e_local:
+                    print(f"[whisper] model lokal belum siap ({e_local}); mengunduh/memverifikasi...")
+                    _MODEL_CACHE[key] = WhisperModel(model_name, device=device, compute_type=compute)
             except Exception as e:
-                if device == "cuda":
+                if device == "cuda" and "model.bin" not in str(e):
                     print(f"[whisper] GPU gagal ({e}); beralih ke CPU")
                     return load_whisper("small" if model_name == "large-v3-turbo" else model_name, "cpu")
                 raise
         return _MODEL_CACHE[key], model_name, device
+
+
+def drop_model(model_name: str, device: str) -> None:
+    """Buang model dari cache (mis. setelah error CUDA saat transkripsi) agar bisa dimuat ulang."""
+    with _MODEL_LOCK:
+        for k in [k for k in _MODEL_CACHE if k[0] == model_name and k[1] == device]:
+            _MODEL_CACHE.pop(k, None)
 
 
 class Segmenter:
@@ -203,6 +219,7 @@ class LiveTranscriber:
         self.detected_language = ""
         self._worker = threading.Thread(target=self._run, daemon=True, name="whisper")
         self._stop = False
+        self._finishing = False
         self.model = None
         self.model_name = ""
         self.device = ""
@@ -243,6 +260,7 @@ class LiveTranscriber:
         return changed
 
     def finish(self, timeout: float = 600) -> None:
+        self._finishing = True
         self.segmenter.flush()
         self.q.put(None)
         self._worker.join(timeout=timeout)
@@ -263,15 +281,33 @@ class LiveTranscriber:
             parts.append(tail)
         return " ".join(parts)[-800:]
 
+    def _load(self, device: str | None = None) -> bool:
+        """Muat Whisper; bila gagal, coba lagi otomatis (audio tetap mengantre, tidak ada yang hilang)."""
+        delays = [3, 5, 10, 20, 30]
+        attempt = 0
+        while True:
+            attempt += 1
+            self.on_status("Memuat model Whisper..." if attempt == 1 else f"Memuat ulang Whisper (percobaan {attempt})...")
+            try:
+                self.model, self.model_name, self.device = load_whisper(
+                    self.cfg.get("whisper_model", "auto"), device or self.cfg.get("whisper_device", "auto"))
+                self.on_status(f"Whisper siap: {self.model_name} ({self.device})"
+                               + (f" · {self.q.qsize()} potongan audio menunggu" if self.q.qsize() else ""))
+                return True
+            except Exception as e:
+                wait = delays[min(attempt - 1, len(delays) - 1)]
+                if self._finishing and attempt >= 3:
+                    self.on_status(f"⚠ Whisper gagal dimuat: {e}. Audio tetap tersimpan di audio.wav; "
+                                   "impor file itu nanti untuk mentranskripsi ulang.")
+                    return False
+                self.on_status(f"⚠ Whisper gagal dimuat ({e}). Mencoba lagi dalam {wait} detik; rekaman tetap berjalan.")
+                time.sleep(wait)
+
     def _run(self) -> None:
-        self.on_status("Memuat model Whisper...")
-        try:
-            self.model, self.model_name, self.device = load_whisper(
-                self.cfg.get("whisper_model", "auto"), self.cfg.get("whisper_device", "auto"))
-        except Exception as e:
-            self.on_status(f"Gagal memuat Whisper: {e}")
+        if not self._load():
+            while self.q.get() is not None:   # kosongkan antrean agar finish() tidak menunggu
+                pass
             return
-        self.on_status(f"Whisper siap: {self.model_name} ({self.device})")
         while True:
             item = self.q.get()
             if item is None:
@@ -280,7 +316,18 @@ class LiveTranscriber:
             try:
                 self._transcribe(start, audio)
             except Exception as e:
-                self.on_status(f"Error transkripsi: {e}")
+                msg = str(e)
+                if self.device == "cuda" and any(k in msg.lower() for k in ("cuda", "cublas", "cudnn", "out of memory")):
+                    # GPU bermasalah di tengah jalan: pindah ke CPU dan ulangi potongan ini
+                    self.on_status(f"⚠ GPU error ({msg[:120]}); beralih ke CPU...")
+                    drop_model(self.model_name, "cuda")
+                    if self._load("cpu"):
+                        try:
+                            self._transcribe(start, audio)
+                        except Exception as e2:
+                            self.on_status(f"Error transkripsi: {e2}")
+                else:
+                    self.on_status(f"Error transkripsi: {e}")
 
     def _transcribe(self, offset: float, audio: np.ndarray) -> None:
         t0 = time.perf_counter()

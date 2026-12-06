@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 import os
 import queue
 import threading
@@ -188,21 +189,26 @@ def api_gain():
 @app.get("/api/events")
 def api_events():
     q: queue.Queue = queue.Queue(maxsize=2000)
+    global _last_client, _ever_client
     with _clients_lock:
         _clients.append(q)
+    _ever_client = True
+    _last_client = time.time()
 
     def stream():
         try:
             yield "event: hello\ndata: {}\n\n"
             while True:
                 try:
-                    yield q.get(timeout=15)
+                    yield q.get(timeout=5)
                 except queue.Empty:
                     yield ": ping\n\n"
         finally:
+            global _last_client
             with _clients_lock:
                 if q in _clients:
                     _clients.remove(q)
+            _last_client = time.time()
 
     return Response(stream(), mimetype="text/event-stream",
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
@@ -387,20 +393,100 @@ def api_diarize(dirname):
 
 
 def preload_whisper():
-    """Muat model Whisper di background saat start agar rekaman pertama tidak menunggu."""
+    """Muat model Whisper di background saat start agar rekaman pertama tidak menunggu (dicoba ulang bila gagal)."""
+    from atsa.transcriber import load_whisper
+    for attempt in range(1, 4):
+        try:
+            _, name, dev = load_whisper(CFG.get("whisper_model", "auto"), CFG.get("whisper_device", "auto"))
+            emit("status", {"message": f"Whisper siap: {name} ({dev})"})
+            return
+        except Exception as e:
+            emit("status", {"message": f"⚠ Gagal memuat Whisper (percobaan {attempt}/3): {e}"})
+            time.sleep(5 * attempt)
+    emit("status", {"message": "⚠ Whisper belum bisa dimuat; akan dicoba lagi otomatis saat Anda menekan Rekam."})
+
+
+# ------------------------------------------------------------------ jendela aplikasi & satu instance
+_window_mode = False      # True bila dibuka sebagai jendela aplikasi (server berhenti saat jendela ditutup)
+_last_client = time.time()
+_ever_client = False
+
+
+@app.get("/api/ping")
+def api_ping():
+    from atsa import __version__
+    return jsonify({"app": "ATSA", "version": __version__})
+
+
+@app.post("/api/open-url")
+def api_open_url():
+    """Buka link eksternal di browser utama pengguna (jendela aplikasi memakai profil terpisah tanpa login)."""
+    if not request.is_json:          # wajib JSON: mencegah situs lain memicu endpoint ini (CORS preflight)
+        abort(415)
+    url = str((request.get_json(silent=True) or {}).get("url", ""))
+    if not url.startswith(("https://", "http://")):
+        return jsonify({"error": "URL tidak valid"}), 400
+    webbrowser.open(url)
+    return jsonify({"ok": True})
+
+
+def _busy() -> bool:
+    return bool((_session and _session.state in ("recording", "paused", "processing")) or _reprocessing)
+
+
+def _idle_watchdog(grace: float = 20.0) -> None:
+    """Mode jendela: hentikan server bila jendela ditutup (tidak ada klien) dan tidak ada proses berjalan."""
+    while True:
+        time.sleep(2)
+        with _clients_lock:
+            n = len(_clients)
+        if n:
+            continue
+        if _ever_client and not _busy() and time.time() - _last_client > grace:
+            log("[app] jendela ditutup, ATSA berhenti")
+            os._exit(0)
+
+
+def _already_running(base: str) -> bool:
+    import urllib.request
     try:
-        from atsa.transcriber import load_whisper
-        _, name, dev = load_whisper(CFG.get("whisper_model", "auto"), CFG.get("whisper_device", "auto"))
-        emit("status", {"message": f"Whisper siap: {name} ({dev})"})
-    except Exception as e:
-        emit("status", {"message": f"Gagal memuat Whisper: {e}"})
+        with urllib.request.urlopen(base + "/api/ping", timeout=1.5) as r:
+            return json.load(r).get("app") == "ATSA"
+    except Exception:
+        return False
+
+
+def _quiet_stdio() -> None:
+    """pythonw.exe (tanpa jendela konsol) tidak punya stdout/stderr: arahkan ke atsa.log agar print aman."""
+    if sys.stdout is None or sys.stderr is None:
+        f = open(ROOT / "atsa.console.log", "a", encoding="utf-8", buffering=1)
+        sys.stdout = sys.stdout or f
+        sys.stderr = sys.stderr or f
 
 
 if __name__ == "__main__":
+    _quiet_stdio()
+    if os.environ.get("ATSA_PORT"):      # untuk pengujian / instance kedua
+        CFG["port"] = int(os.environ["ATSA_PORT"])
+    url = f"http://{CFG['host']}:{CFG['port']}"
+    mode = "none" if os.environ.get("ATSA_NO_BROWSER") == "1" else CFG.get("ui_mode", "app")
+    if _already_running(url):
+        # Sudah berjalan (mis. ikon diklik lagi): cukup tampilkan jendelanya, jangan jalankan server kedua
+        if mode != "none":
+            from atsa.window import open_app_window
+            open_app_window(url) if mode == "app" else webbrowser.open(url)
+        sys.exit(0)
     RECORDINGS_DIR.mkdir(exist_ok=True)
     threading.Thread(target=preload_whisper, daemon=True).start()
-    url = f"http://{CFG['host']}:{CFG['port']}"
     print(f"ATSA berjalan di {url}")
-    if os.environ.get("ATSA_NO_BROWSER") != "1":
+    if mode == "app":
+        from atsa.window import open_app_window
+        def _open():
+            global _window_mode
+            _window_mode = open_app_window(url) == "app"
+            if _window_mode:
+                threading.Thread(target=_idle_watchdog, daemon=True, name="watchdog").start()
+        threading.Timer(1.0, _open).start()
+    elif mode == "browser":
         threading.Timer(1.0, lambda: webbrowser.open(url)).start()
     app.run(host=CFG["host"], port=int(CFG["port"]), threaded=True, debug=False)

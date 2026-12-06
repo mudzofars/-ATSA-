@@ -17,6 +17,7 @@ DEFAULTS = {
     # Server UI lokal
     "host": "127.0.0.1",
     "port": 8765,
+    "ui_mode": "app",              # app = jendela aplikasi sendiri (Edge/Chrome --app) | browser = tab browser biasa
     "check_updates": True,         # cek rilis baru di GitHub saat aplikasi dibuka (tanpa data pengguna)
     # Transkripsi (faster-whisper, berjalan lokal)
     "whisper_model": "auto",       # auto | tiny | base | small | medium | large-v3 | large-v3-turbo

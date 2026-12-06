@@ -60,6 +60,7 @@ Unduh `ATSA-setup-<versi>.exe` dari halaman [Releases](https://github.com/mudzof
 
 * Bila PC punya kartu NVIDIA, centang **Akselerasi GPU NVIDIA**: installer mengunduh pustaka CUDA (±1,5 GB).
 * API key Claude (opsional) diisi lewat Start Menu → **Atur API key (.env)**. Tanpa key, pakai mode **AI: Manual**.
+* ATSA terbuka di **jendelanya sendiri** (lewat Microsoft Edge/Chrome mode aplikasi, tanpa tab browser dan tanpa jendela konsol hitam). Menutup jendela juga menghentikan ATSA, kecuali masih merekam/memproses (ditunggu sampai selesai). Membuka ATSA lagi saat masih berjalan hanya memunculkan jendelanya. Butuh log? Start Menu → **ATSA (mode debug, dengan konsol)**.
 * Rekaman tersimpan di folder `recordings` di dalam folder instalasi (Start Menu → **Folder rekaman**) dan tidak dihapus saat uninstall.
 
 Membuat installer sendiri: `.venv\Scripts\python installer\build.py` (butuh .NET SDK dan [Inno Setup 6](https://jrsoftware.org/isinfo.php)); hasilnya di `installer\dist\`.
@@ -149,6 +150,7 @@ Lebar panel kiri dan kanan bisa digeser lewat garis pembatasnya (klik dua kali u
 |`diarize\_threshold`|`0.5`|ambang clustering final; makin kecil makin banyak pembicara terpisah|
 |`summary\_language`|`Indonesia`|bahasa ringkasan|
 |`check\_updates`|`true`|cek rilis baru di GitHub saat aplikasi dibuka|
+|`ui\_mode`|`app`|`app` = jendela aplikasi sendiri, `browser` = buka di tab browser biasa|
 |`port`|`8765`|port UI lokal|
 
 ## Struktur

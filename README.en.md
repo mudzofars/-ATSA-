@@ -58,6 +58,7 @@ Download `ATSA-setup-<version>.exe` from [Releases](https://github.com/mudzofars
 
 * If the PC has an NVIDIA card, tick **NVIDIA GPU acceleration**: the installer downloads the CUDA libraries (±1.5 GB). Updating later by running a newer installer over the old one does not download them again.
 * Set the (optional) Claude API key via Start Menu → **Atur API key (.env)**. Without a key, use **AI: Manual**.
+* ATSA opens in **its own window** (Microsoft Edge/Chrome app mode: no browser tabs, no console window). Closing the window stops ATSA, unless it is still recording/processing. Need logs? Start Menu → **ATSA (mode debug, dengan konsol)**. Set `"ui_mode": "browser"` to use a normal browser tab instead.
 * Recordings are saved in the `recordings` folder inside the install folder (Start Menu → **Folder rekaman**) and are kept on uninstall.
 
 ## Install from source

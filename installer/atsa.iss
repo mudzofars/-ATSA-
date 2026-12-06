@@ -1,6 +1,6 @@
 ﻿; Installer ATSA — dibangun oleh installer\build.py (jangan compile langsung tanpa StageDir).
 #ifndef AppVersion
-  #define AppVersion "1.1.0"
+  #define AppVersion "1.1.1"
 #endif
 #ifndef StageDir
   #error StageDir belum diisi. Jalankan installer\build.py
@@ -50,18 +50,19 @@ Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs c
 Source: "{#StageDir}\.env.example"; DestDir: "{app}"; DestName: ".env"; Flags: onlyifdoesntexist uninsneveruninstall
 
 [Icons]
-Name: "{group}\ATSA"; Filename: "{app}\ATSA.bat"; WorkingDir: "{app}"; IconFilename: "{app}\atsa.ico"
+Name: "{group}\ATSA"; Filename: "{app}\python\pythonw.exe"; Parameters: "app.py"; WorkingDir: "{app}"; IconFilename: "{app}\atsa.ico"
+Name: "{group}\ATSA (mode debug, dengan konsol)"; Filename: "{app}\ATSA.bat"; WorkingDir: "{app}"; IconFilename: "{app}\atsa.ico"
 Name: "{group}\Folder rekaman"; Filename: "{app}\recordings"
 Name: "{group}\Atur API key (.env)"; Filename: "notepad.exe"; Parameters: """{app}\.env"""
 Name: "{group}\{cm:UninstallProgram,ATSA}"; Filename: "{uninstallexe}"
-Name: "{userdesktop}\ATSA"; Filename: "{app}\ATSA.bat"; WorkingDir: "{app}"; IconFilename: "{app}\atsa.ico"; Tasks: desktopicon
+Name: "{userdesktop}\ATSA"; Filename: "{app}\python\pythonw.exe"; Parameters: "app.py"; WorkingDir: "{app}"; IconFilename: "{app}\atsa.ico"; Tasks: desktopicon
 
 [Dirs]
 Name: "{app}\recordings"; Flags: uninsneveruninstall
 
 [Run]
 Filename: "{app}\python\python.exe"; Parameters: "-m pip install --disable-pip-version-check --no-warn-script-location nvidia-cublas-cu12 ""nvidia-cudnn-cu12==9.*"""; WorkingDir: "{app}"; StatusMsg: "{cm:GpuStatus}"; Flags: runhidden waituntilterminated; Tasks: gpu; Check: not CudaInstalled
-Filename: "{app}\ATSA.bat"; WorkingDir: "{app}"; Description: "{cm:RunNow}"; Flags: postinstall nowait skipifsilent shellexec
+Filename: "{app}\python\pythonw.exe"; Parameters: "app.py"; WorkingDir: "{app}"; Description: "{cm:RunNow}"; Flags: postinstall nowait skipifsilent
 
 [UninstallDelete]
 ; hapus file runtime (termasuk pustaka CUDA & cache Python); rekaman, config.json, .env tetap disimpan

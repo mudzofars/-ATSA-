@@ -285,6 +285,12 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const fmt = t => { t = Math.max(0, t|0); const h=(t/3600)|0, m=((t%3600)/60)|0, s=t%60;
   return (h? String(h).padStart(2,"0")+":" : "") + String(m).padStart(2,"0")+":"+String(s).padStart(2,"0"); };
+// Link ke situs luar dibuka di browser utama (jendela ATSA memakai profil terpisah tanpa login Anda)
+const openExternal = url => api("/api/open-url", {url}).catch(() => window.open(url, "_blank", "noopener"));
+document.addEventListener("click", e => {
+  const a = e.target.closest("a[href^='http']"); if (!a || new URL(a.href).origin === location.origin) return;
+  e.preventDefault(); openExternal(a.href);
+});
 const api = (u, body) => fetch(u, body===undefined ? {} : {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)}).then(r=>r.json());
 
 let state = "idle", selected = new Map(), allSources = {}, segEls = new Map(), summaryText = "", currentDir = null;
@@ -525,7 +531,7 @@ async function copyText(t){
 async function sendToChat(site){
   if (!chat) return;
   const ok = await copyText(chat.text);
-  window.open(chat.sites[site].url, "_blank", "noopener");
+  openExternal(chat.sites[site].url);
   setStatus(ok ? `Prompt disalin. Tempel (Ctrl+V) di ${chat.sites[site].name}, kirim, lalu salin jawabannya ke kotak "Kirim ke AI chat".`
                : `Gagal menyalin otomatis. Upload file ${chat.file} ke ${chat.sites[site].name}.`);
 }
