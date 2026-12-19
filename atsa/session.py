@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import threading
 import time
@@ -18,6 +19,65 @@ from .capture import Mixer, MicSource, ProcessLoopbackSource, Source
 from .config import RECORDINGS_DIR
 from .llm import ClaudeEngine, LLMUnavailable, apply_corrections, make_engine
 from .transcriber import LiveTranscriber, Segment
+
+SPEAKER_SUGGESTIONS_FILE = "speaker_suggestions.json"
+_speaker_lock = threading.RLock()
+
+
+def load_speaker_suggestions(folder: Path) -> list[dict]:
+    """Baca usulan yang masih berlaku untuk label tanpa nama pengguna."""
+    try:
+        items = json.loads((folder / SPEAKER_SUGGESTIONS_FILE).read_text(encoding="utf-8"))
+        names = diarize.load_names(folder)
+        return [s for s in items if isinstance(s, dict)
+                and re.fullmatch(r"Pembicara [1-9]\d*", s.get("speaker_label", ""))
+                and str(int(s["speaker_label"].split()[-1]) - 1) not in names]
+    except (OSError, ValueError, TypeError):
+        return []
+
+
+def suggest_saved_speakers(folder: Path, segments: list[dict], context: dict, cfg: dict,
+                           emit: Callable, llm=None) -> None:
+    """Tahap tambahan opsional; kegagalannya tidak boleh menggagalkan tahap AI lain."""
+    try:
+        with _speaker_lock:
+            if (folder / SPEAKER_SUGGESTIONS_FILE).exists():
+                # Label bisa berubah setelah diarisasi ulang; jangan pertahankan usulan lama bila AI gagal.
+                _write_json(folder, SPEAKER_SUGGESTIONS_FILE, [])
+                emit("speaker_suggestions", {"dir": folder.name, "suggestions": []})
+        if cfg.get("llm_preset") == "manual":
+            return
+        suggestions = []
+        names = diarize.load_names(folder)
+        pending = {str(s["speaker"]) for s in segments if s.get("speaker") is not None} - names.keys()
+        if diarize.has_speakers(segments) and pending:
+            engine = llm if llm is not None else make_engine(cfg)
+            suggestions = engine.suggest_speaker_names(transcript_lines(segments), names, context)
+        with _speaker_lock:
+            # Nama bisa berubah saat panggilan AI masih berjalan.
+            names = diarize.load_names(folder)
+            suggestions = [s for s in suggestions
+                           if str(int(s["speaker_label"].split()[-1]) - 1) not in names]
+            _write_json(folder, SPEAKER_SUGGESTIONS_FILE, suggestions)
+        emit("speaker_suggestions", {"dir": folder.name, "suggestions": suggestions})
+    except Exception as e:
+        logging.getLogger(__name__).warning("Usulan nama pembicara gagal: %s", e)
+        emit("status", {"message": f"Usulan nama pembicara gagal: {e}"})
+
+
+def review_speaker_suggestion(folder: Path, label: str, action: str) -> tuple[list[dict], dict]:
+    """Terima/abaikan satu usulan; nama selalu diambil dari berkas usulan, bukan input klien."""
+    with _speaker_lock:
+        suggestions = load_speaker_suggestions(folder)
+        item = next((s for s in suggestions if s["speaker_label"] == label), None)
+        if item is None:
+            raise ValueError("Usulan tidak ditemukan atau pembicara sudah diberi nama.")
+        names = diarize.load_names(folder)
+        if action == "accept":
+            names = rename_speakers(folder, {str(int(label.split()[-1]) - 1): item["name"]})
+        suggestions = [s for s in suggestions if s["speaker_label"] != label]
+        _write_json(folder, SPEAKER_SUGGESTIONS_FILE, suggestions)
+        return suggestions, names
 
 
 def fmt_ts(sec: float, srt: bool = False) -> str:
@@ -362,6 +422,8 @@ def run_ai(llm, folder: Path, segments: list[dict], context: dict, hint: str, cf
     _write_json(folder, "corrections.json", corrections)
     _write_json(folder, "context.json", context)
     text_lines = write_transcripts(folder, segments)
+    if llm:
+        suggest_saved_speakers(folder, segments, context, cfg, emit, llm)
 
     summary = ""
     if llm and segments:
@@ -444,6 +506,12 @@ def diarize_saved(folder: Path, cfg: dict, num_speakers: int, emit: Callable[[st
                 s["speaker"] = by_id.get(s["id"], s.get("speaker"))
             _write_json(folder, "transcript_raw.json", raw)
         emit("speakers", {"segments": segments, "names": diarize.load_names(folder), "dir": folder.name})
+        context_f = folder / "context.json"
+        try:
+            context = json.loads(context_f.read_text(encoding="utf-8")) if context_f.exists() else {}
+        except (OSError, ValueError):
+            context = {}
+        suggest_saved_speakers(folder, segments, context, cfg, emit)
         emit("stage", {"stage": "done"})
     except Exception as e:
         emit("error", {"message": f"Deteksi pembicara gagal: {e}"})
@@ -453,8 +521,11 @@ def diarize_saved(folder: Path, cfg: dict, num_speakers: int, emit: Callable[[st
 
 def rename_speakers(folder: Path, names: dict) -> dict:
     """Simpan nama pembicara dan tulis ulang transkrip bila sudah ada."""
-    names = diarize.save_names(folder, {**diarize.load_names(folder), **names})
-    f = folder / "transcript.json"
-    if f.exists():
-        write_transcripts(folder, json.loads(f.read_text(encoding="utf-8")))
-    return names
+    with _speaker_lock:
+        names = diarize.save_names(folder, {**diarize.load_names(folder), **names})
+        f = folder / "transcript.json"
+        if f.exists():
+            write_transcripts(folder, json.loads(f.read_text(encoding="utf-8")))
+        if (folder / SPEAKER_SUGGESTIONS_FILE).exists():
+            _write_json(folder, SPEAKER_SUGGESTIONS_FILE, load_speaker_suggestions(folder))
+        return names

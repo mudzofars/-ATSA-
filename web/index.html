@@ -186,6 +186,13 @@ header .ver{font-size:11px;color:var(--muted)}
 #spkPop label{display:block;font-size:11px;color:var(--muted);margin-bottom:4px;text-transform:uppercase;letter-spacing:.5px}
 #spkPop .act{display:flex;gap:6px;margin-top:8px}
 #spkPop .act button:first-child{flex:1;background:var(--accent);border-color:var(--accent);color:#fff}
+.speaker-suggestions{margin:12px 16px 0;padding:8px 10px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;font-size:12px}
+.speaker-suggestions .suggestion{display:flex;align-items:center;gap:6px;margin-top:6px;flex-wrap:wrap}
+.speaker-suggestions .proof{flex:1;min-width:140px;color:var(--muted);overflow-wrap:anywhere}
+.speaker-suggestions button{padding:2px 7px;font-size:12px}
+.training-export{padding:8px 12px;border-bottom:1px solid var(--line);font-size:12px}
+.training-export label{display:block;color:var(--muted);margin:6px 0}
+#trainingResult{color:var(--muted);overflow-wrap:anywhere}
 .vadd{display:flex;gap:6px;margin-top:8px}
 .vadd button{white-space:nowrap}
 #cMis button{padding:0 6px;font-size:11px;line-height:16px;margin-left:6px}
@@ -258,6 +265,7 @@ header .ver{font-size:11px;color:var(--muted)}
     </div>
     <div class="stages" id="stages" title="Rekam → Transkrip → Konteks & Koreksi → Ringkasan"><div></div><div></div><div></div><div></div></div>
     <div class="scroll" id="mid">
+      <div id="speakerSuggestions" class="speaker-suggestions" aria-live="polite" hidden></div>
       <div class="transcript" id="transcript"><div class="empty">Pilih sumber audio di kiri, lalu tekan <b>Rekam</b>.<br>Transkrip akan muncul di sini secara live.<br><br>Sudah punya rekaman? Klik <b>⇪ Impor</b> atau seret file audio/video ke sini.</div></div>
       <div class="summary" id="summary" hidden></div>
     </div>
@@ -292,6 +300,11 @@ header .ver{font-size:11px;color:var(--muted)}
         <div style="display:flex;gap:6px;margin-top:6px"><button id="chatSave">Simpan hasil</button><button id="chatReveal">Tampilkan file prompt</button></div>
       </div>
       <div class="ph" style="border-top:1px solid var(--line)">Riwayat rekaman</div>
+      <div class="training-export">
+        <button id="exportTraining">Ekspor data latih Whisper</button>
+        <label><input id="includeTrusted" type="checkbox"> Sertakan juga segmen dengan confidence ≥0,8</label>
+        <div id="trainingResult" role="status"></div>
+      </div>
       <div id="history"></div>
     </div>
   </section>
@@ -411,6 +424,7 @@ function setState(s){
 function setStatus(m){ $("#status").textContent = m; }
 function stage(i){ document.querySelectorAll("#stages div").forEach((d,k)=>{ d.className = k<i ? "done" : k===i ? "on" : ""; }); }
 function resetView(){
+  speakerSuggestions = []; renderSuggestions();
   segEls.clear(); segData.clear(); spkNames = {}; summaryText = ""; $("#spkCard").hidden = true;
   $("#transcript").innerHTML = ""; $("#summary").innerHTML = ""; $("#filesCard").hidden = true; $("#chatCard").hidden = true;
   ["#cTopic","#cSofar"].forEach(s=>$(s).textContent="—"); $("#cDomain").textContent=""; $("#cGloss").innerHTML="<span>—</span>"; $("#cMis").textContent="—";
@@ -479,6 +493,7 @@ async function saveSpk(name){
   const r = await api(`/api/speakers/${encodeURIComponent(currentDir)}`, {names: {[k]: name}});
   if (r.error || !r.names) { setStatus("⚠ " + (r.error || "Gagal menyimpan nama.")); return; }
   spkNames = r.names; repaintAll();
+  await loadSuggestions(currentDir);
   setStatus(name ? `Pembicara ${+k+1} sekarang "${name}". Transkrip diperbarui; klik Proses ulang AI agar ringkasan memakai nama ini.` : `Nama Pembicara ${+k+1} di-reset.`);
 }
 document.addEventListener("click", e => { const c = e.target.closest(".spk"); if (c) openSpk(c.dataset.spk, c.getBoundingClientRect()); });
@@ -487,6 +502,7 @@ $("#spkReset").onclick = () => saveSpk("");
 $("#spkPop").addEventListener("keydown", e => { if (e.key==="Enter") $("#spkSave").click(); if (e.key==="Escape") $("#spkPop").style.display = "none"; });
 document.addEventListener("mousedown", e => { if (!e.target.closest("#spkPop,.spk")) $("#spkPop").style.display = "none"; });
 function applySpeakers(d){
+  if (d.dir && d.dir !== currentDir) return;
   if (d.names) spkNames = d.names;
   for (const s of d.segments) segData.set(s.id, s);
   for (const s of d.segments) if (!segEls.has(s.id)) addSegment(s);
@@ -499,6 +515,41 @@ async function diarizeSaved(dir){
   if (r.error) { setStatus("⚠ " + r.error); return; }
   currentDir = dir; showTab("T"); stage(1);
 }
+
+// ------------------------------------------------------------ usulan nama AI (selalu ditinjau pengguna)
+let speakerSuggestions = [], suggestionBusy = false;
+function renderSuggestions(){
+  const box = $("#speakerSuggestions");
+  box.hidden = !speakerSuggestions.length || !$("#tabT").classList.contains("on");
+  box.innerHTML = `<strong>Usulan AI</strong> <button data-action="all" ${suggestionBusy ? "disabled" : ""}>Pakai semua</button>`
+    + speakerSuggestions.map(s => `<div class="suggestion"><span>${esc(s.speaker_label)} → <b>${esc(s.name)}</b></span>`
+      + `<span class="proof">(bukti: ${esc(s.evidence)})</span>`
+      + `<button data-action="accept" data-label="${esc(s.speaker_label)}" ${suggestionBusy ? "disabled" : ""}>Pakai</button>`
+      + `<button data-action="dismiss" data-label="${esc(s.speaker_label)}" ${suggestionBusy ? "disabled" : ""}>Abaikan</button></div>`).join("");
+}
+async function loadSuggestions(dir){
+  try {
+    const r = await api(`/api/speaker-suggestions/${encodeURIComponent(dir)}`);
+    if (dir === currentDir) { speakerSuggestions = r.suggestions || []; renderSuggestions(); }
+  } catch { if (dir === currentDir) setStatus("Gagal membaca usulan nama pembicara."); }
+}
+$("#speakerSuggestions").onclick = async e => {
+  const button = e.target.closest("button[data-action]");
+  if (!button || !currentDir || suggestionBusy) return;
+  const dir = currentDir, action = button.dataset.action;
+  const labels = action === "all" ? speakerSuggestions.map(s => s.speaker_label) : [button.dataset.label];
+  suggestionBusy = true; renderSuggestions();
+  try {
+    for (const label of labels){
+      const r = await api(`/api/speaker-suggestions/${encodeURIComponent(dir)}`,
+        {action: action === "all" ? "accept" : action, speaker_label: label});
+      if (r.error) throw new Error(r.error);
+      if (dir === currentDir) { spkNames = r.names; speakerSuggestions = r.suggestions; repaintAll(); }
+    }
+    if (dir === currentDir) setStatus(action === "dismiss" ? "Usulan diabaikan." : "Nama diterapkan. Proses ulang AI bila ringkasan perlu memakai nama ini.");
+  } catch (err) { setStatus("⚠ " + err.message); await loadSuggestions(dir); }
+  finally { suggestionBusy = false; renderSuggestions(); }
+};
 
 function renderContext(c){
   $("#cTopic").textContent = c.topic || "—";
@@ -532,6 +583,7 @@ function md(src){
 function showTab(t){
   $("#tabT").classList.toggle("on", t==="T"); $("#tabS").classList.toggle("on", t==="S");
   $("#transcript").hidden = t!=="T"; $("#summary").hidden = t!=="S";
+  renderSuggestions();
   $("#midTitle").textContent = t==="T" ? "Transkrip live" : "Ringkasan";
 }
 $("#tabT").onclick = () => showTab("T"); $("#tabS").onclick = () => showTab("S");
@@ -593,6 +645,28 @@ $("#chatSave").onclick = async () => {
 };
 
 // ------------------------------------------------------------ riwayat
+$("#exportTraining").onclick = async () => {
+  const button = $("#exportTraining"), result = $("#trainingResult");
+  button.disabled = true; result.textContent = "Mengekspor rekaman tersimpan…";
+  try {
+    const r = await api("/api/finetune/export", {include_trusted: $("#includeTrusted").checked});
+    if (r.error) throw new Error(r.error);
+    result.textContent = `${r.segments} klip · ${r.recordings} rekaman · ${r.total_hours.toFixed(4)} jam. `
+      + `${r.corrected_segments} koreksi, ${r.trusted_segments} confidence tinggi; ${r.skipped_segments} segmen dilewati.`
+      + (r.errors.length ? ` ${r.errors.length} rekaman bermasalah.` : "") + ` Folder: ${r.folder} `;
+    const open = document.createElement("button"); open.textContent = "Buka folder";
+    const openFolder = async () => {
+      try {
+        const opened = await api(`/api/finetune/open-folder/${encodeURIComponent(r.export_id)}`, {});
+        if (opened.error) throw new Error(opened.error);
+      } catch { setStatus("Folder ekspor belum bisa dibuka. Gunakan jalur pada hasil ekspor."); }
+    };
+    open.onclick = openFolder; result.appendChild(open);
+    await openFolder();
+  } catch (err) { result.textContent = "⚠ " + err.message; }
+  finally { button.disabled = false; }
+};
+
 async function loadHistory(){
   const items = await api("/api/recordings");
   $("#history").innerHTML = items.map(i => `<div class="hist" data-dir="${esc(i.dir)}"><div class="t">${esc(i.name||i.dir)}</div>
@@ -606,6 +680,7 @@ async function openRecording(i){
   const get = f => fetch(`/api/recordings/${encodeURIComponent(i.dir)}/${f}`).then(r => r.ok ? r.text() : "");
   const sj = await get("speakers.json"); if (sj) try { spkNames = JSON.parse(sj); } catch {}
   const tj = (await get("transcript.json")) || (await get("transcript_raw.json")); if (tj) JSON.parse(tj).forEach(addSegment);
+  await loadSuggestions(i.dir);
   const cj = await get("context.json"); if (cj) renderContext(JSON.parse(cj));
   const sm = (await get("summary.md")) || (await get("summary_chat.md")); if (sm){ $("#summary").innerHTML = md(sm); }
   renderFiles(i.dir, i.files||[]);
@@ -752,6 +827,10 @@ es.addEventListener("error", e => { if (e.data) setStatus("⚠ " + JSON.parse(e.
 es.addEventListener("segment", e => addSegment(JSON.parse(e.data)));
 es.addEventListener("context", e => renderContext(JSON.parse(e.data)));
 es.addEventListener("speakers", e => applySpeakers(JSON.parse(e.data)));
+es.addEventListener("speaker_suggestions", e => {
+  const d = JSON.parse(e.data);
+  if (d.dir === currentDir) { speakerSuggestions = d.suggestions || []; renderSuggestions(); }
+});
 es.addEventListener("import_progress", e => { const d = JSON.parse(e.data); $("#timer").textContent = fmt(d.pos);
   setStatus(`Mentranskripsi file... ${d.pct}% (${fmt(d.pos)} / ${fmt(d.dur)})`); });
 es.addEventListener("corrections", e => { const d = JSON.parse(e.data); d.segments.forEach(addSegment); setStatus(`${d.items.length} koreksi konteks diterapkan.`); });
@@ -911,7 +990,12 @@ $("#aiSetup").addEventListener("keydown", e => { if (e.key === "Escape") $("#aiS
       ? `AI: live ${esc(short(c.config.llm_model_live || live))} · akhir ${esc(short(c.config.llm_model_final || fin))}`
       : '<span style="color:var(--warn)">AI belum diatur: klik di sini</span>';
   };
-  $("#language").value = c.config.language; $("#model").value = c.config.whisper_model;
+  $("#language").value = c.config.language;
+  // Model hasil fine-tune memakai jalur lokal; tampilkan juga bila sudah dipilih di konfigurasi.
+  if (c.config.whisper_model && ![...$("#model").options].some(o => o.value === c.config.whisper_model)) {
+    $("#model").add(new Option(`Whisper lokal: ${c.config.whisper_model.split(/[\\/]/).pop()}`, c.config.whisper_model));
+  }
+  $("#model").value = c.config.whisper_model;
   $("#llmPreset").value = c.config.llm_preset || "standar"; badge();
   $("#llmPreset").onchange = () => { badge(); api("/api/config", {llm_preset: $("#llmPreset").value}); };
   aiDone = (preset, hasKey) => { if (preset) $("#llmPreset").value = preset; if (hasKey) c.llm_key = true; badge(); };

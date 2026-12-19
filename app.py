@@ -351,6 +351,40 @@ def api_open_folder(dirname):
     return jsonify({"ok": True})
 
 
+@app.post("/api/finetune/export")
+def api_finetune_export():
+    """Ekspor rekaman tersimpan; tidak menjalankan pelatihan maupun mengubah sumber."""
+    from atsa.finetune import build_dataset
+    if not request.is_json:
+        abort(415)
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or not isinstance(body.get("include_trusted", False), bool):
+        return jsonify({"error": "Isi JSON harus objek; include_trusted harus boolean."}), 400
+    if _busy():
+        return jsonify({"error": "Tunggu rekaman/proses AI selesai sebelum mengekspor."}), 409
+    dirname = body.get("dir")
+    if dirname is not None and not isinstance(dirname, str):
+        return jsonify({"error": "dir harus berupa nama folder rekaman."}), 400
+    folders = [_rec_folder(dirname)] if dirname is not None else None
+    try:
+        return jsonify({"ok": True, **build_dataset(folders, include_trusted=body.get("include_trusted", False))})
+    except (OSError, ValueError) as e:
+        return jsonify({"error": f"Ekspor gagal: {e}"}), 400
+
+
+@app.post("/api/finetune/open-folder/<export_id>")
+def api_finetune_open_folder(export_id):
+    """Buka hanya folder ekspor di bawah finetune_data, tanpa menerima jalur bebas."""
+    from atsa.finetune import FINETUNE_DIR
+    if not request.is_json:
+        abort(415)
+    folder = (FINETUNE_DIR / export_id).resolve()
+    if folder.parent != FINETUNE_DIR.resolve() or not (folder / "metadata.jsonl").is_file():
+        abort(404)
+    os.startfile(folder)
+    return jsonify({"ok": True})
+
+
 def _rec_folder(dirname: str) -> Path:
     folder = (RECORDINGS_DIR / dirname).resolve()
     if RECORDINGS_DIR.resolve() not in folder.parents or not folder.is_dir():
@@ -472,6 +506,34 @@ def api_speakers_rename(dirname):
     folder = _rec_folder(dirname)   # sesi live juga sudah punya folder sejak Rekam ditekan
     names =(request.get_json(silent=True) or {}).get("names") or {}
     return jsonify({"ok": True, "names": rename_speakers(folder, names)})
+
+
+@app.get("/api/speaker-suggestions/<dirname>")
+def api_speaker_suggestions(dirname):
+    from atsa.session import load_speaker_suggestions
+    return jsonify({"suggestions": load_speaker_suggestions(_rec_folder(dirname))})
+
+
+@app.post("/api/speaker-suggestions/<dirname>")
+def api_speaker_suggestions_review(dirname):
+    from atsa.session import review_speaker_suggestion
+    if not request.is_json:
+        abort(415)
+    body = request.get_json(silent=True)
+    if (not isinstance(body, dict) or body.get("action") not in ("accept", "dismiss")
+            or not isinstance(body.get("speaker_label"), str)):
+        return jsonify({"error": "Isi action accept/dismiss dan speaker_label."}), 400
+    folder = _rec_folder(dirname)
+    try:
+        suggestions, names = review_speaker_suggestion(folder, body["speaker_label"], body["action"])
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 404
+    emit("speaker_suggestions", {"dir": dirname, "suggestions": suggestions})
+    if body["action"] == "accept":
+        transcript = folder / "transcript.json"
+        segments = json.loads(transcript.read_text(encoding="utf-8")) if transcript.exists() else []
+        emit("speakers", {"dir": dirname, "names": names, "segments": segments})
+    return jsonify({"ok": True, "suggestions": suggestions, "names": names})
 
 
 @app.post("/api/diarize/<dirname>")

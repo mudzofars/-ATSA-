@@ -3,6 +3,7 @@
 config.json
 vocab.json
 recordings/
+finetune_data/
 
 # Python
 .venv/
