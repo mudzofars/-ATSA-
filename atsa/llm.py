@@ -293,6 +293,30 @@ class ClaudeEngine:
         )
         return self._stream_text(self.model_final, system, user, on_delta)
 
+    # ------------------------------------------------------------------ 4. tanya lintas rapat (streaming)
+    def answer_question(self, question: str, material: str, history: list[dict] | None,
+                        on_delta: Callable[[str], None]) -> str:
+        system = (
+            "Kamu asisten yang menjawab pertanyaan tentang rapat/rekaman milik pengguna. Bahan berisi rapat "
+            "(<rapat id=\"M..\">, dengan judul, tanggal, topik, ringkasan) dan potongan transkrip "
+            "(<potongan id=\"S..\">, baris berformat [mm:ss] pembicara: teks).\n"
+            "Aturan:\n"
+            "- Jawab HANYA dari bahan. Bila informasinya tidak ada, katakan terus terang tidak ditemukan di rekaman, "
+            "lalu sebutkan apa yang paling mendekati bila ada. Jangan mengarang.\n"
+            "- Setiap klaim diberi rujukan sesudahnya: [S3] untuk potongan transkrip (utamakan ini), atau [M2] bila "
+            "hanya dari ringkasan. Gabungan ditulis [S3][S7]. Pakai hanya id yang ada di bahan.\n"
+            "- Sebut tanggal/judul rapat bila jawabannya dari beberapa rapat; urutkan kronologis bila pertanyaan "
+            "tentang perkembangan atau 'terakhir kali'. Tanggal hari ini: {today}.\n"
+            "- Transkrip hasil pengenalan suara bisa salah dengar; bila ragu, sampaikan.\n"
+            "- Jawab ringkas dan langsung dalam bahasa yang dipakai pengguna, format Markdown (bullet/tabel bila membantu)."
+        ).format(today=__import__("datetime").date.today().isoformat())
+        convo = "".join(
+            f"<tanya_sebelumnya>{h.get('q', '')}</tanya_sebelumnya>\n<jawab_sebelumnya>{h.get('a', '')[:3000]}</jawab_sebelumnya>\n"
+            for h in (history or [])[-3:]
+        )
+        user = f"<bahan>\n{material}\n</bahan>\n\n{convo}<pertanyaan>{question}</pertanyaan>"
+        return self._stream_text(self.model_final, system, user, on_delta)
+
     def _stream_text(self, model: str, system: str, user: str, on_delta: Callable[[str], None]) -> str:
         parts: list[str] = []
         with self.client.beta.messages.stream(

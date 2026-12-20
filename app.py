@@ -488,6 +488,52 @@ def api_reprocess(dirname):
     return jsonify({"ok": True})
 
 
+@app.post("/api/ask")
+def api_ask():
+    """Tanya lintas rapat. Body {"question", "history": [{"q","a"}]}. Balasan NDJSON bertahap:
+    sources -> status -> delta... -> done | error."""
+    if not request.is_json:
+        return jsonify({"error": "Harus JSON."}), 415
+    b = request.get_json(silent=True) or {}
+    question = str(b.get("question") or "").strip()[:2000]
+    history = [h for h in (b.get("history") or []) if isinstance(h, dict)][-3:]
+    if not question:
+        return jsonify({"error": "Pertanyaan kosong."}), 400
+    cfg = dict(CFG)
+    if cfg.get("llm_preset") == "manual":
+        return jsonify({"error": "Preset Manual tidak memakai AI. Pilih cara AI lain lewat badge AI di atas."}), 400
+    from atsa.ask import build_material
+    budget = 60_000 if cfg.get("llm_preset") == "offline" else 150_000
+    material, sources = build_material(question, history, budget=budget)
+    if not material:
+        return jsonify({"error": "Belum ada rekaman bertranskrip untuk ditanyai."}), 400
+    q: queue.Queue = queue.Queue()
+
+    def job():
+        try:
+            from atsa.llm import make_engine
+            llm = make_engine(cfg)
+            q.put({"type": "status", "message": f"Membaca {sum(s['kind'] == 'meeting' for s in sources)} rapat..."})
+            llm.answer_question(question, material, history, lambda t: q.put({"type": "delta", "text": t}))
+            q.put({"type": "done"})
+        except Exception as e:
+            log(f"[ask] gagal: {e}\n{traceback.format_exc()}")
+            q.put({"type": "error", "message": str(e)[:400] or type(e).__name__})
+        finally:
+            q.put(None)
+
+    log(f"[ask] preset={cfg.get('llm_preset')} bahan={len(material)} char, sumber={len(sources)}")
+    threading.Thread(target=job, daemon=True, name="ask").start()
+
+    def stream():
+        yield json.dumps({"type": "sources", "sources": sources}, ensure_ascii=False) + "\n"
+        while (item := q.get()) is not None:
+            yield json.dumps(item, ensure_ascii=False) + "\n"
+
+    return Response(stream(), mimetype="application/x-ndjson",
+                    headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
 def _apply_speakers_opt(cfg: dict, opt) -> None:
     """Pilihan UI 'Pembicara': auto | off | 2..8 -> diarization + num_speakers."""
     if opt in (None, ""):

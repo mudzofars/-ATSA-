@@ -1,3 +1,3 @@
 """ATSA — capture audio per-aplikasi, transkripsi live, deteksi konteks, dan ringkasan."""
 
-__version__ = "1.3.0"
+__version__ = "1.4.0"

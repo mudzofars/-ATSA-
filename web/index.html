@@ -130,6 +130,29 @@ header .ver{font-size:11px;color:var(--muted)}
 .tabs{display:flex;gap:2px}
 .tabs button{padding:3px 9px;font-size:11px;text-transform:uppercase;letter-spacing:.5px;border-radius:5px}
 .tabs button.on{border-color:var(--accent);color:var(--accent)}
+#mid.ask-mode{display:flex;flex-direction:column;overflow:hidden}
+.ask{display:flex;flex-direction:column;flex:1;min-height:0}
+.ask[hidden]{display:none}
+.ask-list{flex:1;min-height:0;overflow:auto;padding:12px 18px;display:flex;flex-direction:column;gap:12px}
+.ask-empty{margin:auto 0;color:var(--muted);text-align:center;padding:20px 0}
+.ask-examples{display:flex;flex-direction:column;align-items:center;gap:8px;margin-top:16px}
+.ask-examples button{max-width:100%;text-align:left}
+.ask-message{border:1px solid var(--line);border-radius:8px;padding:10px 12px;overflow-wrap:anywhere;flex:none}
+.ask-question{align-self:flex-end;max-width:90%;background:var(--chip);white-space:pre-wrap}
+.ask-answer{background:var(--panel);min-width:0}
+.ask-answer .summary{padding:0;border:0;overflow-x:auto}
+.ask-answer .summary>:first-child{margin-top:0}
+.ask-answer .summary>:last-child{margin-bottom:0}
+.ask-answer .mini,.ask-form .mini,.ask-examples .mini{padding:3px 9px;font-size:12px}
+.ask-answer .ask-cite{display:inline-block;margin:2px 3px 2px 0;background:var(--chip);color:var(--accent);max-width:100%;white-space:normal;text-align:left;vertical-align:baseline}
+.ask-wait{color:var(--muted);font-size:12px}
+.ask-error{color:var(--warn);white-space:pre-wrap}
+.ask-answer .ask-copy{display:block;margin:8px 0 0 auto}
+.ask-form{flex:none;display:grid;gap:8px;padding:10px 14px;border-top:1px solid var(--line);background:var(--panel)}
+.ask-form textarea{resize:none;min-height:64px;max-height:120px}
+.ask-actions{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.seg.ask-highlight{animation:ask-highlight 2s ease-out}
+@keyframes ask-highlight{from{background:var(--chip);box-shadow:inset 3px 0 var(--accent)}to{background:transparent;box-shadow:inset 3px 0 transparent}}
 .err{color:var(--rec);font-size:11px}
 .chat{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 6px}
 .chat button{flex:1;min-width:80px}
@@ -260,7 +283,7 @@ header .ver{font-size:11px;color:var(--muted)}
     <div class="ph">
       <button class="mini side show-side" id="showL" title="Tampilkan panel sumber audio">☰ Sumber</button>
       <span id="midTitle">Transkrip live</span><div class="spacer"></div>
-      <div class="tabs"><button id="tabT" class="on">Transkrip</button><button id="tabS">Ringkasan</button></div>
+      <div class="tabs"><button id="tabT" class="on" title="Tampilkan transkrip">Transkrip</button><button id="tabS" title="Tampilkan ringkasan">Ringkasan</button><button id="tabA" title="Tanya lintas rapat">Tanya</button></div>
       <button class="mini side show-side" id="showR" title="Tampilkan panel konteks">Konteks ☰</button>
     </div>
     <div class="stages" id="stages" title="Rekam → Transkrip → Konteks & Koreksi → Ringkasan"><div></div><div></div><div></div><div></div></div>
@@ -268,6 +291,22 @@ header .ver{font-size:11px;color:var(--muted)}
       <div id="speakerSuggestions" class="speaker-suggestions" aria-live="polite" hidden></div>
       <div class="transcript" id="transcript"><div class="empty">Pilih sumber audio di kiri, lalu tekan <b>Rekam</b>.<br>Transkrip akan muncul di sini secara live.<br><br>Sudah punya rekaman? Klik <b>⇪ Impor</b> atau seret file audio/video ke sini.</div></div>
       <div class="summary" id="summary" hidden></div>
+      <div class="ask" id="ask" hidden>
+        <div class="ask-list" id="askList" aria-live="polite">
+          <div class="ask-empty" id="askEmpty">
+            AI menjawab dari semua transkrip &amp; ringkasan yang tersimpan, lengkap dengan rujukan.
+            <div class="ask-examples">
+              <button class="mini" title="Tanyakan keputusan penting">Apa saja keputusan penting dari rapat-rapat terakhir?</button>
+              <button class="mini" title="Tanyakan tindak lanjut yang belum selesai">Apa tindak lanjut yang belum selesai dari semua rapat?</button>
+              <button class="mini" title="Tanyakan perkembangan jadwal proyek">Bagaimana perkembangan jadwal proyek antar rapat?</button>
+            </div>
+          </div>
+        </div>
+        <form class="ask-form" id="askForm">
+          <textarea id="askQuestion" rows="2" aria-label="Pertanyaan lintas rapat" placeholder="Tanya apa saja tentang semua rapat, mis. 'Siapa PIC tindak lanjut dan kapan tenggatnya?'"></textarea>
+          <div class="ask-actions"><button type="button" class="mini" id="askNew" title="Hapus percakapan dan mulai lagi">Percakapan baru</button><button type="submit" id="askSend" title="Kirim pertanyaan (Enter); Shift+Enter untuk baris baru">Tanya</button></div>
+        </form>
+      </div>
     </div>
     <div class="status" id="status">Siap.</div>
   </section>
@@ -582,11 +621,152 @@ function md(src){
 
 function showTab(t){
   $("#tabT").classList.toggle("on", t==="T"); $("#tabS").classList.toggle("on", t==="S");
-  $("#transcript").hidden = t!=="T"; $("#summary").hidden = t!=="S";
+  $("#tabA").classList.toggle("on", t==="A");
+  $("#transcript").hidden = t!=="T"; $("#summary").hidden = t!=="S"; $("#ask").hidden = t!=="A";
+  $("#mid").classList.toggle("ask-mode", t==="A");
   renderSuggestions();
-  $("#midTitle").textContent = t==="T" ? "Transkrip live" : "Ringkasan";
+  $("#midTitle").textContent = t==="A" ? "Tanya lintas rapat" : t==="T" ? "Transkrip live" : "Ringkasan";
 }
 $("#tabT").onclick = () => showTab("T"); $("#tabS").onclick = () => showTab("S");
+$("#tabA").onclick = () => showTab("A");
+
+// ------------------------------------------------------------ tanya lintas rapat
+let askHistory = [], askBusy = false;
+function setAskBusy(busy){
+  askBusy = busy;
+  ["#askQuestion", "#askSend", "#askNew"].forEach(s => $(s).disabled = busy);
+  document.querySelectorAll(".ask-examples button").forEach(b => b.disabled = busy);
+}
+function renderAskCitations(box, sources){
+  // Hanya ganti simpul teks setelah md(), agar label/atribut HTML tetap aman.
+  const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT), nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  for (const node of nodes){
+    const re = /\[([SM]\d+(?:\s*,\s*[SM]\d+)*)\]/g;
+    const fragment = document.createDocumentFragment(); let end = 0, found = false;
+    for (const match of node.textContent.matchAll(re)){
+      const ids = match[1].split(/\s*,\s*/);
+      if (!ids.some(id => sources.has(id))) continue;
+      found = true; fragment.append(node.textContent.slice(end, match.index));
+      ids.forEach((id, k) => {
+        if (k) fragment.append(" ");
+        const source = sources.get(id);
+        if (!source) { fragment.append(`[${id}]`); return; }
+        const chip = document.createElement("button");
+        chip.type = "button"; chip.className = "mini ask-cite"; chip.dataset.source = id;
+        chip.textContent = `${source.name} · ${source.date}` + (id.startsWith("S") ? ` · ${fmt(source.start)}` : "");
+        chip.title = id.startsWith("S") ? "Buka kutipan di transkrip" : "Buka ringkasan rapat";
+        fragment.append(chip);
+      });
+      end = match.index + match[0].length;
+    }
+    if (found) { fragment.append(node.textContent.slice(end)); node.replaceWith(fragment); }
+  }
+}
+async function openAskSource(source){
+  const blocked = () => ["recording", "paused", "processing"].includes(state);
+  if (blocked()) { setStatus("Selesaikan rekaman dulu untuk membuka rujukan."); return; }
+  try {
+    const items = await api("/api/recordings");
+    if (items.error) throw new Error(items.error);
+    const item = items.find(i => i.dir === source.dir);
+    if (!item) { setStatus("Rekaman rujukan tidak ditemukan."); return; }
+    if (blocked()) { setStatus("Selesaikan rekaman dulu untuk membuka rujukan."); return; }
+    await openRecording(item);
+    if (blocked()) { setStatus("Selesaikan rekaman dulu untuk membuka rujukan."); return; }
+    if (currentDir !== source.dir) return;
+    if (source.kind === "meeting") { showTab("S"); return; }
+    showTab("T");
+    let target = null;
+    for (const segment of segData.values()){
+      if (segment.start <= source.start && (!target || segment.start >= target.start)) target = segment;
+    }
+    const el = target && segEls.get(target.id);
+    if (el){
+      el.scrollIntoView({behavior:"smooth", block:"center"});
+      el.classList.remove("ask-highlight"); void el.offsetWidth; el.classList.add("ask-highlight");
+      setTimeout(() => el.classList.remove("ask-highlight"), 2000);
+    }
+  } catch (err) { setStatus("⚠ " + err.message); }
+}
+async function sendAsk(){
+  const input = $("#askQuestion"), question = input.value.trim();
+  if (askBusy || !question) return;
+  const history = askHistory.slice(-3), list = $("#askList");
+  setAskBusy(true); input.value = ""; $("#askEmpty").hidden = true;
+  const user = document.createElement("div"); user.className = "ask-message ask-question"; user.textContent = question;
+  const answer = document.createElement("div"); answer.className = "ask-message ask-answer";
+  answer.innerHTML = '<div class="summary"></div><div class="ask-wait">Mencari rujukan…</div><div class="ask-error" hidden></div><button type="button" class="mini ask-copy" title="Salin jawaban sebagai Markdown" disabled>Salin</button>';
+  list.append(user, answer); list.scrollTop = list.scrollHeight;
+  const content = answer.querySelector(".summary"), status = answer.querySelector(".ask-wait"), copy = answer.querySelector(".ask-copy");
+  const sources = new Map(); let answerText = "", raf = 0, done = false, reader;
+  const render = () => {
+    raf = 0;
+    const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+    content.innerHTML = md(answerText); renderAskCitations(content, sources);
+    copy.disabled = !answerText;
+    if (atBottom) list.scrollTop = list.scrollHeight;
+  };
+  const scheduleRender = () => { if (!raf) raf = requestAnimationFrame(render); };
+  copy.onclick = async () => {
+    try { setStatus(await copyText(answerText) ? "Jawaban disalin." : "Gagal menyalin jawaban."); }
+    catch { setStatus("Gagal menyalin jawaban."); }
+  };
+  content.onclick = e => {
+    const chip = e.target.closest("button[data-source]");
+    if (chip && sources.has(chip.dataset.source)) openAskSource(sources.get(chip.dataset.source));
+  };
+  const consume = line => {
+    if (!line.trim() || done) return;
+    const event = JSON.parse(line);
+    if (event.type === "sources") { for (const source of event.sources) sources.set(source.id, source); scheduleRender(); }
+    else if (event.type === "status" && !answerText) status.textContent = event.message;
+    else if (event.type === "delta") { answerText += event.text; status.hidden = true; scheduleRender(); }
+    else if (event.type === "done") done = true;
+    else if (event.type === "error") throw new Error(event.message || "Jawaban gagal diproses.");
+  };
+  try {
+    const response = await fetch("/api/ask", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({question, history})});
+    if (!response.ok){
+      const error = await response.json().catch(() => ({}));
+      throw new Error(error.error || `Permintaan gagal (HTTP ${response.status}).`);
+    }
+    if (!response.body) throw new Error("Aliran jawaban tidak tersedia.");
+    reader = response.body.getReader();
+    const decoder = new TextDecoder(); let buffer = "";
+    while (!done){
+      const chunk = await reader.read();
+      buffer += chunk.done ? decoder.decode() : decoder.decode(chunk.value, {stream:true});
+      let newline;
+      while (!done && (newline = buffer.indexOf("\n")) !== -1){
+        const line = buffer.slice(0, newline); buffer = buffer.slice(newline + 1); consume(line);
+      }
+      if (chunk.done) { if (!done) consume(buffer); break; }
+    }
+    if (!done) throw new Error("Aliran jawaban terputus. Silakan coba lagi.");
+    if (!answerText.trim()) throw new Error("AI belum memberikan jawaban. Silakan coba lagi.");
+    askHistory.push({q:question, a:answerText}); askHistory = askHistory.slice(-3);
+  } catch (err) {
+    const error = answer.querySelector(".ask-error"); error.hidden = false; error.textContent = "⚠ " + err.message;
+  } finally {
+    if (raf) cancelAnimationFrame(raf);
+    status.hidden = true; render(); setAskBusy(false);
+    if (reader) { await reader.cancel().catch(() => {}); reader.releaseLock(); }
+    if (!$("#ask").hidden) input.focus();
+  }
+}
+$("#askForm").onsubmit = e => { e.preventDefault(); sendAsk(); };
+$("#askQuestion").onkeydown = e => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendAsk(); }
+};
+$("#askNew").onclick = () => {
+  if (askBusy) return;
+  askHistory = []; document.querySelectorAll("#askList .ask-message").forEach(el => el.remove());
+  $("#askEmpty").hidden = false; $("#askQuestion").value = ""; $("#askQuestion").focus();
+};
+document.querySelectorAll(".ask-examples button").forEach(button => button.onclick = () => {
+  if (!askBusy) { $("#askQuestion").value = button.textContent; sendAsk(); }
+});
 
 function renderFiles(dir, files){
   $("#filesCard").hidden = false;
